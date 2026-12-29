@@ -1,0 +1,22 @@
+import json, numpy as np, os, collections
+A='/home/claude/gse/age/'; D='/home/claude/gse/dist/'; G=json.load(open(D+'genes.json')); CHR=[str(i) for i in range(1,23)]+['X','Y','MT']; pos=json.load(open(A+'pos.json'))
+z=np.load(A+'all.npz'); ids=z['ids']; L,S,Q=z['L'],z['S'],z['Q']; ORD=[9,1,2,3,4,5,6,7,8] # blood from the 656-person study, the rest from GTEx
+B='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'; ch=np.frombuffer(B.encode(),np.uint8)
+by=collections.defaultdict(list)
+for j,i in enumerate(ids):
+    if i in pos: by[pos[i][0]].append((pos[i][1],j))
+os.makedirs(D+'am',exist_ok=True); tot=0; keep=0; sig=np.zeros(9,int); chk=[]
+for c in range(22): # neither study covers X, Y or mtDNA
+    iv=sorted((g[3]-1000,g[4]+1000) for g in G if g[2]==c); m=[]
+    for a,b in iv:
+        if m and a<=m[-1][1]: m[-1][1]=max(m[-1][1],b)
+        else: m.append([a,b])
+    st=np.array([x[0] for x in m]); en=np.array([x[1] for x in m]); v=sorted(by[CHR[c]]); p=np.array([x[0] for x in v]); j=np.array([x[1] for x in v]); k=np.searchsorted(st,p,'right')-1; ok=(k>=0)&(p<=en[k]); p,j=p[ok],j[ok]
+    l=L[j][:,ORD]; s=S[j][:,ORD]; q=Q[j][:,ORD]; has=np.isfinite(l).any(1); p,j,l,s,q=p[has],j[has],l[has],s[has],q[has]
+    lv=np.where(np.isfinite(l),np.clip(np.rint(np.nan_to_num(l)*250),0,250),255).astype(int); sl=np.clip(np.rint(np.nan_to_num(s)*2000),-511,511).astype(int); sl=np.where(sl==0,np.where(np.nan_to_num(s)<0,-1,1),sl); good=np.isfinite(q)&(q<0.05); code=np.where(good,sl+512,0); sig+=good.sum(0)
+    val=lv*1024+code; W=[p>>18&63,p>>12&63,p>>6&63,p&63] if 0 else None
+    d=np.diff(np.concatenate([[0],p])); num=np.array([int(ids[x][2:]) for x in j]); cols=[]
+    for x,w in ((d,5),(num,5)): cols+= [x>>(6*(w-1-r))&63 for r in range(w)]
+    for t in range(9): cols+=[val[:,t]>>12&63,val[:,t]>>6&63,val[:,t]&63]
+    M=ch[np.stack(cols,1)]; txt=M.tobytes().decode(); json.dump({'n':len(p),'d':txt},open(D+f'am/{c}.json','w'),separators=(',',':')); tot+=os.path.getsize(D+f'am/{c}.json'); keep+=len(p)
+print('CpGs',keep,'MB',round(tot/1e6,1),'changing per tissue',dict(zip(['blood','breast','colon','kidney','lung','muscle','ovary','prostate','testis'],sig.tolist())))

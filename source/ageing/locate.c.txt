@@ -1,0 +1,11 @@
+// Finds every array CpG on hg38 by its own sequence. stdin: genome fasta. argv[1]: list "id 31mer" (14 bases + CG + 15). Prints: id chrom pos(1-based C of the CpG on +) strand
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdint.h>
+typedef uint64_t u64; static u64*K; static int*V; static u64 M; static inline u64 hs(u64 x){ x^=x>>31; x*=0x9E3779B97F4A7C15ull; x^=x>>29; return x; }
+static void put(u64 k,int v){ u64 i=hs(k)&M; while(K[i]!=~0ull) i=(i+1)&M; K[i]=k; V[i]=v; }
+int main(int c,char**v){ M=(1u<<22)-1; K=malloc(8*(M+1)); V=malloc(4*(M+1)); memset(K,255,8*(M+1)); int B[256]; memset(B,-1,sizeof B); B['A']=B['a']=0;B['C']=B['c']=1;B['G']=B['g']=2;B['T']=B['t']=3;
+ FILE*f=fopen(v[1],"r"); static char id[1200000][16]; int n=0; char s[64]; while(fscanf(f,"%15s %63s",id[n],s)==2){ u64 k=0; int ok=strlen(s)==31; for(int i=0;i<31&&ok;i++){ int b=B[(unsigned char)s[i]]; if(b<0) ok=0; k=k<<2|b; } if(ok){ put(k,n*2); u64 r=0,t=k; for(int i=0;i<31;i++){ r=r<<2|(3-(t&3)); t>>=2; } put(r,n*2+1); } n++; }
+ fprintf(stderr,"%d probes\n",n); char*L=malloc(1<<20); char ch[64]=""; u64 k=0,mask=(1ull<<62)-1; int len=0; long pos=0; int keep=0;
+ while(fgets(L,1<<20,stdin)){ if(L[0]=='>'){ sscanf(L+1,"%63s",ch); keep=strlen(ch)<=5; len=0; pos=0; k=0; continue; } if(!keep) continue; for(char*p=L;*p&&*p!='\n';p++){ int b=B[(unsigned char)*p]; pos++; if(b<0){ len=0; continue; } k=(k<<2|b)&mask; if(++len<31) continue; u64 i=hs(k)&M; while(K[i]!=~0ull){ if(K[i]==k){ int w=V[i]; long st=pos-31; printf("%s %s %ld %c\n",id[w>>1],ch,(w&1)?st+15+1:st+14+1,(w&1)?'-':'+'); } i=(i+1)&M; } } } return 0; }

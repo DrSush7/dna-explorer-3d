@@ -1,0 +1,998 @@
+{
+ "TP53": {
+  "sum": "The ‘guardian of the genome’. p53 is a transcription factor that senses DNA damage and other stress, then pauses the cell cycle, starts repair, or orders senescence or cell death.",
+  "loc": [
+   "chromatin",
+   "cyto",
+   "mito"
+  ],
+  "hm": [
+   0,
+   7
+  ],
+  "lv": {
+   "-4": "The cell loses its main brake on damaged DNA: cells with broken or mutated genomes keep dividing. Loss of p53 function is the most common single change in human cancers.",
+   "-2": "A weaker stress response — damaged cells are paused or removed less reliably.",
+   "2": "p53 is being mobilised, typically by DNA damage, oncogene activity or other stress. Note: p53 is controlled mainly at the protein level, so mRNA changes understate its activity.",
+   "4": "Strong, sustained p53 activity pushes cells into senescence or apoptosis. Chronically high p53 signalling accelerates tissue ageing in mouse models."
+  },
+  "kind": "Transcription factor (tumour suppressor)"
+ },
+ "CDKN2A": {
+  "sum": "Encodes p16INK4a and p14ARF, two tumour suppressors from one locus. p16 blocks CDK4/6 to halt the cell cycle and is one of the best-known markers of senescent cells.",
+  "loc": [
+   "nucleus",
+   "cyto"
+  ],
+  "hm": [
+   7,
+   8
+  ],
+  "lv": {
+   "-4": "The CDK4/6 brake is released and cells keep cycling. CDKN2A deletion is common in cancers such as melanoma and glioblastoma.",
+   "-2": "Fewer senescence signals — fewer senescent cells, or a weakened tumour-suppressor checkpoint.",
+   "2": "p16INK4a rises with age in many tissues; a moderate increase fits a growing load of senescent cells.",
+   "4": "A strong senescence signature: high p16 marks cells that have permanently stopped dividing. Clearing p16-high cells extends healthspan in mice."
+  },
+  "kind": "Cell-cycle inhibitor (tumour suppressor)"
+ },
+ "CDKN1A": {
+  "sum": "p21, a cyclin-dependent kinase inhibitor and the main p53 target that pauses the cell cycle after DNA damage. It also helps establish senescence.",
+  "loc": [
+   "nucleus",
+   "cyto"
+  ],
+  "hm": [
+   0,
+   7
+  ],
+  "lv": {
+   "-4": "Damaged cells don’t pause properly to repair, raising the risk of passing mutations on.",
+   "-2": "A softer cell-cycle checkpoint.",
+   "2": "Cells are pausing — typical after DNA damage or stress acting through p53.",
+   "4": "Strong cell-cycle arrest; sustained high p21 is a feature of early senescence."
+  },
+  "kind": "Cell-cycle inhibitor"
+ },
+ "TERT": {
+  "sum": "The catalytic subunit of telomerase, the enzyme that rebuilds the TTAGGG repeats at chromosome ends. Active in stem and germ cells, silenced in most adult tissues.",
+  "loc": [
+   "chromatin",
+   "nucleus"
+  ],
+  "hm": [
+   1
+  ],
+  "lv": {
+   "-4": "Telomeres shorten with every division, capping how many times stem cells can divide. Inherited TERT defects cause telomere disorders such as dyskeratosis congenita and pulmonary fibrosis.",
+   "-2": "Slower telomere maintenance in cells that normally rely on telomerase.",
+   "2": "Telomerase is being switched on or boosted — expected in actively renewing stem and progenitor cells.",
+   "4": "Strong telomerase activation lets cells divide indefinitely. TERT reactivation, often through promoter mutations, is found in most cancers."
+  },
+  "kind": "Enzyme (reverse transcriptase)"
+ },
+ "SIRT1": {
+  "sum": "An NAD⁺-dependent deacetylase that removes acetyl groups from histones and proteins such as p53, PGC-1α and FOXO, linking the cell’s energy state to gene regulation, DNA repair and stress resistance.",
+  "loc": [
+   "chromatin",
+   "nucleus",
+   "cyto"
+  ],
+  "hm": [
+   2,
+   5
+  ],
+  "lv": {
+   "-4": "Gene regulation loses an NAD⁺-sensitive brake: metabolic and stress-resistance programmes driven through PGC-1α and FOXO weaken, and NF-κB inflammation is less restrained.",
+   "-2": "Modestly reduced deacetylase activity. SIRT1 activity also falls as NAD⁺ declines with age, compounding the effect.",
+   "2": "More SIRT1, as seen with fasting or calorie restriction in several tissues; supports fat burning and mitochondrial biogenesis.",
+   "4": "Strong SIRT1 induction. Extra SIRT1 protects mice against metabolic disease; whether it extends mammalian lifespan is still debated."
+  },
+  "kind": "NAD⁺-dependent deacetylase"
+ },
+ "SIRT3": {
+  "sum": "The main deacetylase inside mitochondria. It activates enzymes of fat oxidation, the TCA cycle and antioxidant defence (such as SOD2), helping mitochondria adapt to fasting and stress.",
+  "loc": [
+   "mito_mx"
+  ],
+  "hm": [
+   6,
+   5
+  ],
+  "lv": {
+   "-4": "Mitochondrial proteins stay hyperacetylated and run less efficiently; antioxidant defences drop and reactive oxygen species rise.",
+   "-2": "Mitochondria are tuned less well; fat oxidation during fasting is less efficient.",
+   "2": "Mitochondria are being prepared for higher fuel-burning demand, as with fasting or exercise.",
+   "4": "Strong SIRT3 induction — mitochondrial fat oxidation and antioxidant capacity are pushed upward."
+  },
+  "kind": "NAD⁺-dependent deacetylase (mitochondrial)"
+ },
+ "SIRT6": {
+  "sum": "A chromatin-bound sirtuin that removes acetyl and long-chain fatty-acyl groups. It keeps telomeric chromatin compact, supports DNA double-strand break repair and represses glycolysis genes.",
+  "loc": [
+   "chromatin"
+  ],
+  "hm": [
+   0,
+   1,
+   2,
+   5
+  ],
+  "lv": {
+   "-4": "Genome maintenance and glucose control suffer: SIRT6-deficient mice develop a premature-ageing-like syndrome with severe low blood sugar.",
+   "-2": "Weaker DNA repair and looser control of glycolytic genes.",
+   "2": "Chromatin and DNA-repair maintenance are boosted.",
+   "4": "Strong SIRT6. Mice overexpressing SIRT6 live longer — first shown in males, later in both sexes."
+  },
+  "kind": "NAD⁺-dependent deacylase"
+ },
+ "FOXO3": {
+  "sum": "A FOXO transcription factor that switches on stress-resistance, antioxidant, autophagy and cell-cycle-pause genes when insulin/IGF-1 signalling is low. FOXO3 variants are among the most replicated human longevity associations.",
+  "loc": [
+   "chromatin",
+   "cyto"
+  ],
+  "hm": [
+   5,
+   4
+  ],
+  "lv": {
+   "-4": "Stress-protection programmes — antioxidants, autophagy, DNA repair — are hard to switch on, especially when nutrient signalling is high.",
+   "-2": "A blunted stress response.",
+   "2": "Protective programmes are engaging, as when insulin/IGF-1 signalling falls during fasting. FOXO3 is also controlled by AKT, which keeps it out of the nucleus.",
+   "4": "Strong FOXO3 induction; cells shift from growth toward maintenance and stress resistance."
+  }
+ },
+ "MTOR": {
+  "sum": "The kinase at the heart of mTORC1 and mTORC2. mTORC1 senses amino acids, insulin and energy, and decides whether the cell builds (protein, lipids) or recycles (autophagy).",
+  "loc": [
+   "lyso",
+   "cyto"
+  ],
+  "hm": [
+   5,
+   4
+  ],
+  "lv": {
+   "-4": "Growth signalling collapses: protein synthesis drops and autophagy rises. Total loss is lethal, but partial mTORC1 inhibition with rapamycin extends lifespan in mice.",
+   "-2": "Milder mTOR signalling: more autophagy, less anabolic drive — the direction linked to longevity in model organisms.",
+   "2": "More growth signalling capacity: more protein synthesis, less autophagy. mTOR is regulated mainly by activity, so expression is only part of the picture.",
+   "4": "Strong anabolic drive. Chronically high mTORC1 suppresses autophagy and is tied to insulin resistance, tumour growth and faster ageing in model organisms."
+  },
+  "kind": "Protein kinase"
+ },
+ "PRKAA1": {
+  "sum": "Catalytic α1 subunit of AMPK, the cell’s fuel gauge. When ATP runs low, AMPK switches on energy-producing pathways (glucose uptake, fat oxidation, mitochondrial biogenesis) and turns off energy-costly ones, including mTORC1.",
+  "loc": [
+   "cyto",
+   "nucleus"
+  ],
+  "hm": [
+   5,
+   6,
+   4
+  ],
+  "lv": {
+   "-4": "The cell senses energy stress poorly: it keeps spending ATP on growth when it should conserve, and autophagy is triggered less readily.",
+   "-2": "A weaker response to energy stress.",
+   "2": "More capacity to respond to energy stress. Exercise activates AMPK, and metformin does so indirectly.",
+   "4": "Strong AMPK capacity; cells are primed toward breaking down fuel and renewing mitochondria."
+  }
+ },
+ "PPARGC1A": {
+  "sum": "PGC-1α, a transcriptional coactivator and the master switch for building new mitochondria. It boosts genes for respiration, fat oxidation and antioxidant defence, and is strongly induced by exercise and cold.",
+  "loc": [
+   "chromatin"
+  ],
+  "hm": [
+   6,
+   5
+  ],
+  "lv": {
+   "-4": "Mitochondrial biogenesis stalls; muscle, heart and brown fat lose oxidative capacity and endurance.",
+   "-2": "Fewer new mitochondria. PGC-1α falls with age and inactivity.",
+   "2": "Mitochondrial biogenesis is switching on — the classic response to endurance exercise.",
+   "4": "A strong mitochondria-building programme; muscle shifts toward fatigue-resistant, oxidative fibres."
+  },
+  "kind": "Transcriptional coactivator"
+ },
+ "NFE2L2": {
+  "sum": "NRF2, a transcription factor that turns on hundreds of antioxidant and detoxification genes (glutathione synthesis, NQO1, HMOX1) when the cell faces oxidative or chemical stress.",
+  "loc": [
+   "chromatin",
+   "cyto"
+  ],
+  "hm": [
+   3,
+   10
+  ],
+  "lv": {
+   "-4": "Antioxidant and detox defences can’t be mobilised: cells become vulnerable to oxidants, toxins and inflammation.",
+   "-2": "A weaker antioxidant response; NRF2 signalling tends to decline with age.",
+   "2": "Antioxidant programmes are engaging — a typical response to oxidative stress. NRF2 is mostly controlled by KEAP1-driven protein turnover.",
+   "4": "Strong NRF2 activity. Protective in normal cells, but constant NRF2 activation helps some cancers resist chemotherapy."
+  }
+ },
+ "IGF1": {
+  "sum": "Insulin-like growth factor 1, made mainly by the liver under growth-hormone control. It drives growth and anabolism; lower IGF-1 signalling is a conserved longevity pathway from worms to mice.",
+  "loc": [
+   "secreted"
+  ],
+  "hm": [
+   5,
+   9
+  ],
+  "lv": {
+   "-4": "Growth and anabolic signals weaken: tissue repair and muscle maintenance slow. Very low IGF-1 is seen in growth-hormone insensitivity (Laron syndrome).",
+   "-2": "Moderately lower IGF-1 signalling — linked to longer life in model organisms, but with less muscle and bone building.",
+   "2": "Stronger growth signalling to nearby and distant tissues.",
+   "4": "Strong IGF-1 drive promotes growth and cell survival; persistently high IGF-1 is associated with higher risk of some cancers."
+  }
+ },
+ "IGF1R": {
+  "sum": "The receptor for IGF-1 and IGF-2: a tyrosine kinase that activates PI3K–AKT–mTOR and RAS–MAPK signalling to promote growth and survival.",
+  "loc": [
+   "pm"
+  ],
+  "hm": [
+   5
+  ],
+  "lv": {
+   "-4": "Cells barely respond to IGF-1, losing growth and survival signals. Mice with only one working copy of Igf1r live longer, mainly females.",
+   "-2": "Reduced IGF signalling — the direction linked to longevity in model organisms.",
+   "2": "Cells become more sensitive to IGF-1’s growth and survival signals.",
+   "4": "Strong growth-signal sensitivity; high IGF1R supports the survival and proliferation of many tumour cells."
+  }
+ },
+ "INS": {
+  "sum": "Insulin, made only by pancreatic β-cells. It tells muscle, fat and liver to take up glucose and store fuel. Outside the pancreas the gene is normally silent.",
+  "loc": [
+   "vesicle",
+   "secreted"
+  ],
+  "hm": [
+   5,
+   9
+  ],
+  "lv": {
+   "-4": "Insulin production fails: blood glucose rises and fat and muscle start breaking down their stores — the situation in type 1 diabetes.",
+   "-2": "Reduced β-cell output, as when β-cells become exhausted in later type 2 diabetes.",
+   "2": "β-cells are making more insulin, typically to compensate for insulin resistance.",
+   "4": "Very high insulin output. Chronic hyperinsulinaemia drives fat storage and pushes the nutrient-sensing pathways linked to faster ageing."
+  }
+ },
+ "APOE": {
+  "sum": "Apolipoprotein E carries cholesterol and lipids between cells, in blood and in the brain. Its ε4 variant is the strongest common genetic risk factor for late-onset Alzheimer’s disease; ε2 is linked to longevity.",
+  "loc": [
+   "secreted"
+  ],
+  "hm": [
+   9
+  ],
+  "lv": {
+   "-4": "Lipoprotein clearance suffers and remnant particles build up in the blood; complete APOE deficiency causes very high cholesterol and triglycerides.",
+   "-2": "Less lipid shuttling between cells, including in the brain, where astrocytes supply neurons with cholesterol via APOE.",
+   "2": "More lipid transport; APOE rises during nerve injury and repair.",
+   "4": "Strong APOE output — the effect depends heavily on which isoform is carried (ε2, ε3 or ε4)."
+  },
+  "kind": "Lipid carrier (apolipoprotein)"
+ },
+ "LMNA": {
+  "sum": "Lamin A/C, the meshwork lining the inside of the nuclear envelope. It holds the nucleus in shape and anchors chromatin. A mutation that creates ‘progerin’ causes Hutchinson–Gilford progeria.",
+  "loc": [
+   "nenv"
+  ],
+  "hm": [
+   0,
+   2
+  ],
+  "lv": {
+   "-4": "Nuclei become fragile and misshapen; chromatin organisation and DNA repair falter. Lamin A/C loss causes muscular dystrophy and cardiomyopathy.",
+   "-2": "Softer, less stable nuclei — especially vulnerable in muscle and heart.",
+   "2": "A stiffer nuclear lamina; lamin A levels scale with how stiff a tissue is.",
+   "4": "Strong lamina reinforcement. In progeria the problem is a toxic form, progerin, small amounts of which also build up in normal ageing."
+  },
+  "kind": "Nuclear lamina protein"
+ },
+ "NAMPT": {
+  "sum": "The rate-limiting enzyme of the NAD⁺ salvage pathway, recycling nicotinamide back into NAD⁺. NAD⁺ fuels sirtuins, PARPs and metabolism, and its levels decline with age.",
+  "loc": [
+   "cyto",
+   "nucleus",
+   "secreted"
+  ],
+  "hm": [
+   5,
+   6
+  ],
+  "lv": {
+   "-4": "NAD⁺ runs low: sirtuin and PARP activity drop, energy metabolism slows and DNA repair is impaired.",
+   "-2": "Moderately less NAD⁺ recycling — mirrors the NAD⁺ decline of ageing tissues.",
+   "2": "Stronger NAD⁺ recycling supports sirtuin activity; exercise raises NAMPT in muscle.",
+   "4": "Strong NAD⁺ salvage capacity; NAMPT is also raised in inflammation and in many cancers, which depend on it."
+  },
+  "kind": "Enzyme (NAD⁺ salvage)"
+ },
+ "SOD2": {
+  "sum": "Manganese superoxide dismutase: the mitochondrial enzyme that converts superoxide, a by-product of respiration, into hydrogen peroxide.",
+  "loc": [
+   "mito_mx"
+  ],
+  "hm": [
+   6
+  ],
+  "lv": {
+   "-4": "Superoxide accumulates inside mitochondria, damaging iron–sulfur enzymes, lipids and mtDNA. Complete SOD2 loss is lethal in mice soon after birth.",
+   "-2": "Weaker mitochondrial antioxidant defence; more oxidative damage under stress.",
+   "2": "Mitochondrial antioxidant capacity is rising — common when respiration or inflammation increases.",
+   "4": "Strong SOD2 induction, typical of inflammatory signalling. More hydrogen peroxide is made and must be cleared by catalase and peroxidases."
+  }
+ },
+ "TFAM": {
+  "sum": "Mitochondrial transcription factor A packages mtDNA and is needed both to copy and to transcribe it. TFAM levels largely set how much mtDNA a cell keeps.",
+  "loc": [
+   "mito_mx"
+  ],
+  "hm": [
+   6
+  ],
+  "lv": {
+   "-4": "mtDNA copy number and transcription fall; the 13 mtDNA-encoded respiratory proteins run short and energy production drops.",
+   "-2": "Fewer mtDNA copies and lower mitochondrial transcription.",
+   "2": "More mtDNA maintenance — part of mitochondrial biogenesis, downstream of PGC-1α.",
+   "4": "A strong mtDNA packaging and replication drive. Very high TFAM can over-compact mtDNA and actually lower its transcription."
+  },
+  "kind": "Mitochondrial transcription factor"
+ },
+ "PINK1": {
+  "sum": "A mitochondrial kinase that acts as a damage sensor. Healthy mitochondria import and degrade it; damaged ones let it accumulate, and it calls in Parkin (PRKN) to mark the organelle for mitophagy.",
+  "loc": [
+   "mito_om"
+  ],
+  "hm": [
+   4,
+   6
+  ],
+  "lv": {
+   "-4": "Damaged mitochondria are not tagged for removal and pile up. Loss-of-function PINK1 mutations cause early-onset Parkinson’s disease.",
+   "-2": "Slower quality control of mitochondria.",
+   "2": "More mitochondrial surveillance capacity; PINK1 is controlled mostly by protein stabilisation on damaged mitochondria.",
+   "4": "Strong mitophagy capacity, consistent with cells clearing many damaged mitochondria."
+  },
+  "kind": "Protein kinase (mitochondrial)"
+ },
+ "MTHFR": {
+  "sum": "Makes 5-methyltetrahydrofolate, the folate form that donates a methyl group to recycle homocysteine into methionine — the precursor of SAM, the cell’s universal methyl donor.",
+  "loc": [
+   "cyto"
+  ],
+  "hm": [
+   2
+  ],
+  "lv": {
+   "-4": "Methyl-group supply falters: homocysteine rises and SAM falls, which can reduce DNA and histone methylation. Severe MTHFR deficiency causes homocystinuria.",
+   "-2": "A milder shortfall — similar to the common C677T variant, which lowers enzyme activity and raises homocysteine when folate is low.",
+   "2": "More capacity to feed methyl groups into the methionine cycle.",
+   "4": "Folate is channelled toward methylation at the expense of nucleotide synthesis; if vitamin B12 is low, folate can get stuck as 5-methyl-THF (the ‘methyl trap’)."
+  }
+ },
+ "DNMT1": {
+  "sum": "The maintenance DNA methyltransferase. After each round of DNA replication it copies methylation marks onto the new strand, so cells remember which genes are silenced.",
+  "loc": [
+   "chromatin"
+  ],
+  "hm": [
+   2
+  ],
+  "lv": {
+   "-4": "Methylation is lost with every division: silenced genes and transposons can switch on, and genome stability suffers.",
+   "-2": "Gradual erosion of methylation patterns — part of the ‘epigenetic drift’ seen with age.",
+   "2": "Methylation maintenance is up, typical of dividing cells.",
+   "4": "A strong DNMT1 drive; overexpression can hypermethylate and silence tumour-suppressor genes, as in many cancers."
+  }
+ },
+ "DNMT3A": {
+  "sum": "A de novo DNA methyltransferase that writes new methylation marks during development and in blood stem cells. DNMT3A mutations are the most common cause of age-related clonal haematopoiesis.",
+  "loc": [
+   "chromatin"
+  ],
+  "hm": [
+   2,
+   8
+  ],
+  "lv": {
+   "-4": "Blood stem cells fail to switch off self-renewal genes and gain a growth advantage — the route to age-related clonal haematopoiesis (CHIP).",
+   "-2": "Weaker de novo methylation; patterns set during differentiation are less firmly established.",
+   "2": "More de novo methylation activity.",
+   "4": "Strong de novo methylation, which can lock genes into silence."
+  }
+ },
+ "TET2": {
+  "sum": "An enzyme that oxidises 5-methylcytosine, starting active DNA demethylation. Like DNMT3A, TET2 is among the most often mutated genes in clonal haematopoiesis.",
+  "loc": [
+   "chromatin"
+  ],
+  "hm": [
+   2,
+   8,
+   10
+  ],
+  "lv": {
+   "-4": "Methylation builds up where it should be removed; blood stem cells expand clonally and myeloid cells turn more inflammatory (more IL-6 and IL-1β). TET2-driven CHIP raises cardiovascular risk.",
+   "-2": "Reduced demethylation capacity. TET activity also depends on α-ketoglutarate, vitamin C and iron.",
+   "2": "More active demethylation.",
+   "4": "A strong demethylation drive that opens up silenced regions."
+  }
+ },
+ "IL6": {
+  "sum": "Interleukin-6: a cytokine released by immune cells, muscle and fat. It drives the acute-phase response (CRP from the liver), fever and immune activation; chronically raised IL-6 is a key marker of ‘inflammaging’.",
+  "loc": [
+   "secreted"
+  ],
+  "hm": [
+   10,
+   9
+  ],
+  "lv": {
+   "-4": "Acute inflammatory and immune responses are weaker; infections may be harder to fight.",
+   "-2": "Lower inflammatory tone.",
+   "2": "Inflammation is active — infection, injury or stress. Contracting muscle also releases IL-6 briefly during exercise.",
+   "4": "Strong IL-6 production drives systemic inflammation. Persistently high IL-6 is linked to frailty, cardiovascular disease and mortality in older adults."
+  }
+ },
+ "TNF": {
+  "sum": "Tumour necrosis factor: a master inflammatory cytokine made mainly by macrophages. It activates NF-κB, recruits immune cells and can trigger cell death.",
+  "loc": [
+   "pm",
+   "secreted"
+  ],
+  "hm": [
+   10,
+   9
+  ],
+  "lv": {
+   "-4": "Inflammatory responses are blunted; defence against intracellular infections such as tuberculosis weakens — as seen with anti-TNF drugs.",
+   "-2": "Dampened inflammatory signalling.",
+   "2": "Inflammation is under way.",
+   "4": "Strong TNF output drives tissue damage and insulin resistance; excess TNF underlies rheumatoid arthritis and inflammatory bowel disease."
+  }
+ },
+ "BDNF": {
+  "sum": "Brain-derived neurotrophic factor supports neuron survival, synapse strengthening and learning. Exercise is one of the strongest natural boosters of BDNF.",
+  "loc": [
+   "secreted",
+   "synapse"
+  ],
+  "hm": [
+   9
+  ],
+  "lv": {
+   "-4": "Neurons get less trophic support, so synaptic plasticity and memory formation weaken. Low BDNF is associated with depression and neurodegeneration.",
+   "-2": "Less support for synaptic plasticity.",
+   "2": "More neurotrophic support for synapses, as after exercise.",
+   "4": "Strong BDNF signalling through TrkB receptors promotes synapse growth."
+  }
+ },
+ "KL": {
+  "sum": "Klotho, a membrane protein (also shed into blood) that acts as co-receptor for the phosphate hormone FGF23. Mice lacking Klotho age prematurely; overexpression extends their lifespan.",
+  "loc": [
+   "pm",
+   "secreted"
+  ],
+  "hm": [
+   9,
+   5
+  ],
+  "lv": {
+   "-4": "FGF23 signalling fails, phosphate and vitamin D rise and tissues calcify — the premature-ageing picture of Klotho-deficient mice.",
+   "-2": "Lower Klotho, which also declines with age and in chronic kidney disease.",
+   "2": "More Klotho; higher Klotho levels are associated with better cognition in older adults.",
+   "4": "Strong Klotho expression — overexpressing mice live roughly 20–30% longer."
+  },
+  "kind": "Co-receptor and circulating hormone"
+ },
+ "GDF15": {
+  "sum": "A stress-induced hormone released when mitochondrial stress, the integrated stress response or DNA damage are triggered. It acts on brainstem GFRAL receptors, causing nausea and appetite loss.",
+  "loc": [
+   "secreted"
+  ],
+  "hm": [
+   6,
+   9
+  ],
+  "lv": {
+   "-4": "Little stress signal reaches the brain.",
+   "-2": "Lower cellular stress signalling.",
+   "2": "Cells are signalling stress — common with mitochondrial dysfunction and inflammation, and very high in pregnancy.",
+   "4": "Strong stress-hormone output. Circulating GDF15 rises with age and is one of the most robust markers of biological ageing and mitochondrial disease."
+  }
+ },
+ "MT-CO1": {
+  "sum": "Encoded in mitochondrial DNA: subunit 1 of cytochrome c oxidase (complex IV), the last step of the respiratory chain, where oxygen is reduced to water.",
+  "loc": [
+   "mito_im"
+  ],
+  "hm": [
+   6
+  ],
+  "lv": {
+   "-4": "Complex IV can’t assemble, so electrons back up in the chain, ATP output collapses and reactive oxygen species rise; cells switch to glycolysis.",
+   "-2": "Reduced complex IV capacity; mtDNA-encoded transcripts fall when mtDNA copy number drops.",
+   "2": "More mitochondrial transcription — usually more mitochondria or more mtDNA.",
+   "4": "Strong mitochondrial output, as in tissues with high oxidative demand or during biogenesis."
+  }
+ },
+ "BMAL1": {
+  "sum": "BMAL1 (older gene name ARNTL) partners with CLOCK to drive the 24-hour circadian clock in nearly every cell, switching on PER and CRY genes, which then feed back to switch it off.",
+  "loc": [
+   "chromatin"
+  ],
+  "lv": {
+   "-4": "The cellular clock stops: daily rhythms in metabolism, repair and hormone release flatten. Bmal1-knockout mice age prematurely and live shorter lives.",
+   "-2": "Dampened circadian amplitude — similar to what happens with ageing, shift work and irregular sleep.",
+   "2": "Stronger clock drive at this point in the cycle. BMAL1 rises and falls across the day, so part of any difference may reflect sampling time.",
+   "4": "Strong drive on clock target genes; for clock genes, the time of sampling matters a lot."
+  }
+ },
+ "POU5F1": {
+  "sum": "OCT4, a core pluripotency transcription factor. With SOX2, KLF4 and MYC it is one of the four Yamanaka factors that can reprogram adult cells back into stem cells.",
+  "loc": [
+   "chromatin"
+  ],
+  "hm": [
+   8
+  ],
+  "lv": {
+   "-4": "Expected in adult tissue — OCT4 is normally silent outside embryonic and germ cells.",
+   "-2": "No functional consequence expected in adult differentiated tissue.",
+   "2": "Unusual in adult tissue: may hint at stem-like or germ-cell-derived cells. Several OCT4 pseudogenes can confuse measurement.",
+   "4": "Strong OCT4 in adult tissue is a red flag for germ-cell tumours or stem-like cancer cells. Brief, partial reprogramming with Yamanaka factors is being explored to rejuvenate cells."
+  }
+ },
+ "MYC": {
+  "sum": "A transcription factor that amplifies growth: ribosome biogenesis, metabolism and cell-cycle genes. One of the most frequently overexpressed oncogenes.",
+  "loc": [
+   "chromatin"
+  ],
+  "hm": [
+   8
+  ],
+  "lv": {
+   "-4": "Cells slow their growth and division, with less ribosome production and metabolism. Mice with only one copy of Myc live longer.",
+   "-2": "Moderately less growth drive.",
+   "2": "The growth programme is switched on, as in proliferating cells.",
+   "4": "Strong MYC overdrive — a classic oncogenic state; normal cells respond to it with apoptosis or senescence."
+  }
+ },
+ "BRCA1": {
+  "sum": "A tumour suppressor central to repairing DNA double-strand breaks by homologous recombination.",
+  "loc": [
+   "chromatin"
+  ],
+  "hm": [
+   0
+  ],
+  "lv": {
+   "-4": "Breaks are repaired by error-prone routes and chromosomal damage accumulates. Inherited BRCA1 mutations sharply raise breast and ovarian cancer risk.",
+   "-2": "Weaker high-fidelity DNA repair.",
+   "2": "Repair machinery is up — typical of dividing cells (BRCA1 peaks in S/G2 phase) or ongoing DNA damage.",
+   "4": "A strong recombination-repair drive, usually reflecting heavy replication or damage."
+  },
+  "kind": "DNA repair (tumour suppressor)"
+ },
+ "HBB": {
+  "sum": "β-globin, which pairs with α-globin to form adult haemoglobin, the oxygen carrier of red blood cells.",
+  "loc": [
+   "cyto"
+  ],
+  "lv": {
+   "-4": "Little adult haemoglobin can be made; β-thalassaemia results when HBB output falls in red-cell precursors. Outside the red-cell lineage HBB is normally near zero.",
+   "-2": "Reduced haemoglobin production, in the range of mild β-thalassaemia trait.",
+   "2": "More red-cell precursors or more haemoglobin synthesis.",
+   "4": "Strong haemoglobin output — active red-cell production."
+  },
+  "kind": "Oxygen carrier (haemoglobin subunit)"
+ },
+ "MALAT1": {
+  "sum": "One of the most abundant lncRNAs in the nucleus. It gathers in nuclear speckles and influences pre-mRNA splicing and transcription of genes for cell growth and migration.",
+  "loc": [
+   "speckle"
+  ],
+  "lv": {
+   "-4": "Surprisingly, Malat1-knockout mice develop normally. In cancer models its loss has been reported both to reduce and, in some breast-cancer models, to increase metastasis.",
+   "-2": "Partial loss; effects on splicing of its target genes are subtle.",
+   "2": "More MALAT1 — common in proliferating cells and raised in many tumours.",
+   "4": "Strong MALAT1 overexpression. It was first discovered as a marker of metastatic lung cancer, hence its name."
+  }
+ },
+ "NEAT1": {
+  "sum": "The scaffold of paraspeckles, nuclear bodies that hold back certain RNAs and proteins. NEAT1 rises with stress, viral infection and inflammation.",
+  "loc": [
+   "speckle"
+  ],
+  "hm": [
+   10
+  ],
+  "lv": {
+   "-4": "Paraspeckles can’t form, weakening stress-induced RNA retention and some immune responses. Neat1-knockout mice show fertility and mammary-gland defects.",
+   "-2": "Fewer paraspeckles.",
+   "2": "Paraspeckles are assembling — a stress or immune response.",
+   "4": "Strong NEAT1 induction promotes inflammasome activation in macrophages; NEAT1 is also raised in many cancers."
+  }
+ },
+ "XIST": {
+  "sum": "The lncRNA that silences one of the two X chromosomes in female cells. It coats the chromosome it comes from and recruits silencing complexes.",
+  "loc": [
+   "chromatin"
+  ],
+  "hm": [
+   2
+  ],
+  "lv": {
+   "-4": "In female cells the inactive X can partly reactivate. XIST is normally absent from male cells, so a low value can simply mean a male sample.",
+   "-2": "Weaker maintenance of X inactivation; with age, more genes ‘escape’ silencing.",
+   "2": "Robust X inactivation, or a higher share of female-derived cells.",
+   "4": "Strong XIST in male tissue is unusual and can point to an extra X chromosome (e.g. Klinefelter syndrome, XXY)."
+  }
+ },
+ "H19": {
+  "sum": "An imprinted lncRNA made only from the mother’s copy, next to IGF2 (made from the father’s). Abundant in the embryo and in regenerating tissue, it also carries the microRNA miR-675.",
+  "loc": [
+   "cyto",
+   "nucleus"
+  ],
+  "lv": {
+   "-4": "Loss of H19 with over-expression of IGF2 from both copies is a cause of Beckwith–Wiedemann overgrowth syndrome.",
+   "-2": "Reduced H19 — typical of most adult tissues.",
+   "2": "H19 re-expression, seen in regeneration, muscle differentiation and some tumours.",
+   "4": "Strong, embryonic-like H19; raised in several cancers."
+  }
+ },
+ "MEG3": {
+  "sum": "A maternally expressed imprinted lncRNA that acts as a tumour suppressor, partly by activating p53.",
+  "loc": [
+   "nucleus"
+  ],
+  "lv": {
+   "-4": "Tumour-suppressor activity is lost; MEG3 is silenced in most non-functioning pituitary adenomas and in several other tumours.",
+   "-2": "Weaker growth restraint.",
+   "2": "Stronger growth restraint.",
+   "4": "High MEG3 activates p53 and limits proliferation."
+  }
+ },
+ "HOTAIR": {
+  "sum": "Made from the HOXC cluster, HOTAIR was reported to act on HOXD genes on another chromosome by recruiting the PRC2 silencing complex — a textbook model of trans-acting lncRNAs, though its mechanism is debated.",
+  "loc": [
+   "chromatin"
+  ],
+  "hm": [
+   2
+  ],
+  "lv": {
+   "-4": "HOXD genes may be de-repressed, shifting the positional identity of cells such as fibroblasts.",
+   "-2": "Milder de-repression of its target genes.",
+   "2": "More HOTAIR; associated with metastasis in breast and other cancers.",
+   "4": "Strong HOTAIR overexpression, reported as a predictor of metastasis and poor prognosis in breast cancer."
+  }
+ },
+ "GAS5": {
+  "sum": "Growth arrest-specific 5 accumulates when cells stop growing. It acts as a decoy for the glucocorticoid receptor and hosts several snoRNAs in its introns.",
+  "loc": [
+   "cyto",
+   "nucleus"
+  ],
+  "hm": [
+   5
+  ],
+  "lv": {
+   "-4": "Cells respond less to growth-arrest signals and resist apoptosis; low GAS5 is reported in breast and other cancers.",
+   "-2": "A weaker growth-arrest response.",
+   "2": "Growth-arrest signalling is up — e.g. nutrient deprivation, when GAS5 escapes nonsense-mediated decay as translation slows.",
+   "4": "Strong GAS5: cells in a starved or arrested state; it also blunts glucocorticoid responses."
+  }
+ },
+ "PVT1": {
+  "sum": "A lncRNA next to the MYC oncogene on 8q24. It stabilises MYC protein, and the region is co-amplified with MYC in many cancers.",
+  "loc": [
+   "nucleus"
+  ],
+  "lv": {
+   "-4": "Less MYC protein and slower proliferation in tumour-cell models — though PVT1’s promoter can also compete with MYC’s.",
+   "-2": "A mild drop in MYC support.",
+   "2": "More PVT1, supporting MYC.",
+   "4": "Strong PVT1 — commonly co-amplified with MYC in cancers."
+  }
+ },
+ "TERC": {
+  "sum": "The RNA component of telomerase. It provides the template (CCCUAA) that TERT copies to add TTAGGG repeats to chromosome ends.",
+  "loc": [
+   "speckle",
+   "chromatin"
+  ],
+  "hm": [
+   1
+  ],
+  "lv": {
+   "-4": "Telomerase can’t work without its template, so telomeres shorten. Inherited TERC mutations cause dyskeratosis congenita and bone-marrow failure.",
+   "-2": "Reduced telomerase capacity — losing half is enough to cause disease.",
+   "2": "More telomerase template available.",
+   "4": "Strong TERC, as in proliferating stem cells and cancer cells; the TERC locus is amplified in some cancers."
+  }
+ },
+ "NORAD": {
+  "sum": "Induced by DNA damage, NORAD soaks up PUMILIO proteins so they don’t over-repress genes needed for accurate chromosome segregation.",
+  "loc": [
+   "cyto"
+  ],
+  "hm": [
+   0
+  ],
+  "lv": {
+   "-4": "PUMILIO proteins over-repress their targets and cells become chromosomally unstable; Norad-knockout mice show premature-ageing features.",
+   "-2": "A mild risk of genomic instability.",
+   "2": "The DNA-damage response is engaged.",
+   "4": "Strong NORAD induction — sustained DNA-damage signalling."
+  }
+ },
+ "KCNQ1OT1": {
+  "sum": "A paternally expressed imprinted lncRNA that silences nearby genes, including CDKN1C, on the father’s chromosome.",
+  "loc": [
+   "chromatin"
+  ],
+  "hm": [
+   2
+  ],
+  "lv": {
+   "-4": "The genes it silences, such as the growth restrainer CDKN1C, may be expressed from both copies.",
+   "-2": "Weaker silencing of its neighbours.",
+   "2": "Stronger silencing of neighbouring genes.",
+   "4": "Expression from both parental copies — the most common cause of Beckwith–Wiedemann overgrowth syndrome — silences CDKN1C."
+  }
+ },
+ "MIR17HG": {
+  "sum": "Host gene of the miR-17~92 cluster (‘oncomiR-1’): six microRNAs that promote proliferation by repressing PTEN, E2F1 and the pro-apoptotic BIM.",
+  "loc": [
+   "nucleus"
+  ],
+  "lv": {
+   "-4": "Less of all six cluster miRNAs; proliferation signals weaken. Loss of the cluster disrupts B-cell, lung and heart development in mice.",
+   "-2": "Milder drop in cluster output.",
+   "2": "The cluster is active, as in proliferating cells.",
+   "4": "Strong output — the cluster is amplified in some lymphomas and accelerates MYC-driven cancers."
+  }
+ },
+ "MIR155": {
+  "sum": "miR-155 is a master regulator of immune cells: it boosts B- and T-cell responses and macrophage inflammation, partly by repressing SHIP1 (INPP5D) and SOCS1.",
+  "loc": [
+   "cyto"
+  ],
+  "hm": [
+   10
+  ],
+  "lv": {
+   "-4": "Immune responses are weaker: miR-155-deficient mice make poor antibody and T-helper responses.",
+   "-2": "Milder immune dampening.",
+   "2": "Immune cells are activated — miR-155 rises quickly after inflammatory stimuli.",
+   "4": "Strong miR-155 drives inflammation and B-cell proliferation; it is overexpressed in some lymphomas and chronic inflammatory diseases."
+  }
+ },
+ "MIR34A": {
+  "sum": "A p53 target: miR-34a represses SIRT1, BCL2, CDK4/6 and MYC, enforcing cell-cycle arrest, senescence and apoptosis.",
+  "loc": [
+   "cyto"
+  ],
+  "hm": [
+   7
+  ],
+  "lv": {
+   "-4": "One arm of the p53 response is lost and cells escape arrest more easily; low miR-34a is reported in many cancers.",
+   "-2": "Weaker growth restraint.",
+   "2": "The p53 response is active.",
+   "4": "Strong miR-34a represses SIRT1 and promotes senescence; it increases with age in the heart and other tissues."
+  }
+ },
+ "MIR122": {
+  "sum": "The liver’s microRNA — about 70% of all miRNA in hepatocytes. It controls cholesterol and fatty-acid metabolism and is hijacked by hepatitis C virus for replication.",
+  "loc": [
+   "cyto"
+  ],
+  "lv": {
+   "-4": "Liver metabolism shifts: mice lacking miR-122 have low cholesterol but develop fatty liver, inflammation and liver tumours.",
+   "-2": "Partial loss — as seen in fatty liver disease and liver cancer.",
+   "2": "More miR-122 and tighter control of its metabolic targets.",
+   "4": "Strong miR-122. In blood, a rise signals liver injury because it leaks from damaged hepatocytes."
+  }
+ },
+ "MIRLET7A1": {
+  "sum": "let-7a, one of the first microRNAs discovered and highly conserved. It represses growth genes such as RAS, MYC, HMGA2 and LIN28, promoting differentiation.",
+  "loc": [
+   "cyto"
+  ],
+  "hm": [
+   8,
+   5
+  ],
+  "lv": {
+   "-4": "Growth genes are released and cells behave more like embryonic or stem cells; low let-7 is common in cancers.",
+   "-2": "A mild release of growth genes.",
+   "2": "Cells lean further toward the differentiated state.",
+   "4": "Strong let-7 enforces differentiation and also dampens insulin–PI3K signalling and tissue regeneration."
+  }
+ },
+ "MIR146A": {
+  "sum": "An NF-κB-induced microRNA that provides negative feedback on inflammation by repressing IRAK1 and TRAF6.",
+  "loc": [
+   "cyto"
+  ],
+  "hm": [
+   10,
+   7
+  ],
+  "lv": {
+   "-4": "Inflammation loses a brake: miR-146a-deficient mice develop chronic inflammation, autoimmunity and myeloid tumours with age.",
+   "-2": "Weaker inflammatory feedback.",
+   "2": "Inflammation is active and the feedback brake is engaging.",
+   "4": "Strong miR-146a marks ongoing NF-κB activity and is raised in senescent cells as part of their secretory programme."
+  }
+ },
+ "MIR200C": {
+  "sum": "A miR-200 family member that keeps cells epithelial by repressing the EMT drivers ZEB1 and ZEB2.",
+  "loc": [
+   "cyto"
+  ],
+  "lv": {
+   "-4": "ZEB1/2 are released and cells drift toward a mesenchymal, migratory state (EMT) — a step in fibrosis and cancer spread.",
+   "-2": "A partial shift toward EMT.",
+   "2": "Epithelial identity is reinforced.",
+   "4": "Strong miR-200c locks cells into an epithelial state."
+  }
+ },
+ "MIR29A": {
+  "sum": "miR-29 represses collagens and other matrix genes, plus DNMT3A/B. Its levels rise with age in several tissues.",
+  "loc": [
+   "cyto"
+  ],
+  "hm": [
+   2,
+   9
+  ],
+  "lv": {
+   "-4": "Collagen production is released; miR-29 loss promotes fibrosis in heart, lung, liver and kidney.",
+   "-2": "More matrix deposition.",
+   "2": "Matrix production is restrained.",
+   "4": "Strong miR-29; its age-related rise has been linked to ageing features in progeroid mice."
+  }
+ },
+ "MIR33A": {
+  "sum": "Made from an intron of SREBF2, alongside it. miR-33 represses the cholesterol pump ABCA1, limiting HDL formation and cholesterol export.",
+  "loc": [
+   "cyto"
+  ],
+  "hm": [
+   5
+  ],
+  "lv": {
+   "-4": "ABCA1 rises: more cholesterol leaves cells and HDL increases; blocking miR-33 reduced atherosclerosis in mouse models.",
+   "-2": "More cholesterol efflux.",
+   "2": "Cholesterol export is restrained, usually as cells activate SREBP2 to make more cholesterol.",
+   "4": "Strong miR-33 suppresses ABCA1 and fatty-acid oxidation genes, favouring cholesterol retention."
+  }
+ },
+ "MIR126": {
+  "sum": "The endothelial microRNA, made from an intron of EGFL7. It supports blood-vessel growth by repressing SPRED1 and PIK3R2, and limits inflammatory VCAM1.",
+  "loc": [
+   "cyto"
+  ],
+  "lv": {
+   "-4": "Vessel growth and repair weaken; mice lacking miR-126 have leaky, fragile vessels.",
+   "-2": "Weaker vascular repair.",
+   "2": "Vascular growth signalling is supported.",
+   "4": "Strong miR-126 — active blood-vessel formation."
+  }
+ },
+ "MIR1-1": {
+  "sum": "A muscle-specific microRNA (working with miR-133) that drives heart and skeletal-muscle differentiation and helps control the heart’s electrical conduction.",
+  "loc": [
+   "cyto"
+  ],
+  "lv": {
+   "-4": "Muscle differentiation and cardiac rhythm control are disturbed; miR-1 loss causes conduction defects in mice.",
+   "-2": "A weaker muscle-differentiation programme.",
+   "2": "The muscle differentiation programme is active.",
+   "4": "Strong miR-1 — but too much miR-1 can also predispose the heart to arrhythmias."
+  }
+ },
+ "MIR17": {
+  "sum": "Part of the miR-17~92 cluster (‘oncomiR-1’), which promotes proliferation by repressing PTEN, E2F1 and the pro-apoptotic BIM.",
+  "loc": [
+   "cyto"
+  ],
+  "lv": {
+   "-4": "Proliferation signals weaken; complete loss of the cluster disrupts B-cell, lung and heart development.",
+   "-2": "Milder growth support.",
+   "2": "The proliferation programme is active.",
+   "4": "Strong overexpression — the cluster is amplified in some lymphomas and accelerates MYC-driven cancers."
+  }
+ },
+ "MIR15A": {
+  "sum": "miR-15a, with miR-16, represses the anti-apoptosis gene BCL2. Their locus is deleted in about half of chronic lymphocytic leukaemia cases.",
+  "loc": [
+   "cyto"
+  ],
+  "lv": {
+   "-4": "BCL2 rises and B cells resist dying — the mechanism behind 13q14-deletion CLL, and part of why BCL2 inhibitors such as venetoclax work.",
+   "-2": "Somewhat more BCL2 and more resistance to apoptosis.",
+   "2": "Apoptosis is more readily allowed.",
+   "4": "Strong pro-apoptotic pressure; it also restrains the cell cycle."
+  }
+ },
+ "MIR223": {
+  "sum": "A myeloid-specific microRNA that restrains neutrophil activation and the NLRP3 inflammasome.",
+  "loc": [
+   "cyto"
+  ],
+  "hm": [
+   10
+  ],
+  "lv": {
+   "-4": "Neutrophils turn hyperactive and the NLRP3 inflammasome is less restrained; miR-223-deficient mice show exaggerated inflammation.",
+   "-2": "A weaker anti-inflammatory brake.",
+   "2": "More myeloid activity, or the brake engaging.",
+   "4": "Strong miR-223 — many myeloid cells present, or a strong anti-inflammatory brake."
+  }
+ },
+ "MT-TL1": {
+  "sum": "Mitochondrial tRNA for leucine (UUR codons). The m.3243A>G variant in this gene is the most common cause of MELAS: mitochondrial encephalomyopathy, lactic acidosis and stroke-like episodes.",
+  "loc": [
+   "mito_mx"
+  ],
+  "hm": [
+   6
+  ],
+  "lv": {
+   "-4": "Mitochondrial ribosomes stall at leucine codons, so the 13 mtDNA-encoded respiratory subunits run short and ATP production drops.",
+   "-2": "Mild shortfall in mitochondrial translation.",
+   "2": "More mitochondrial transcription — usually more mitochondria or more mtDNA.",
+   "4": "Strong mtDNA transcription, typical of high oxidative demand or mitochondrial biogenesis."
+  }
+ },
+ "MT-RNR2": {
+  "sum": "The 16S ribosomal RNA of mitochondrial ribosomes. The same stretch of mtDNA also encodes humanin, a small peptide studied for its protective effects.",
+  "loc": [
+   "mito_mx"
+  ],
+  "hm": [
+   6
+  ],
+  "lv": {
+   "-4": "Mitochondrial ribosomes can’t assemble, so no mtDNA-encoded respiratory proteins are made.",
+   "-2": "Lower mitochondrial translation capacity.",
+   "2": "More mitochondrial ribosome production.",
+   "4": "Strong mitochondrial ribosome output, often with mitochondrial biogenesis."
+  }
+ },
+ "RMRP": {
+  "sum": "The RNA component of RNase MRP, which processes pre-ribosomal RNA in the nucleolus. Mutations cause cartilage–hair hypoplasia: short stature, immune deficiency and sparse hair.",
+  "loc": [
+   "nucleolus"
+  ],
+  "lv": {
+   "-4": "Ribosomal RNA processing and cell-cycle progression are impaired, hitting fast-dividing cells such as cartilage and immune cells.",
+   "-2": "Mildly reduced RNA processing.",
+   "2": "More processing capacity, as in proliferating cells.",
+   "4": "Strong RNase MRP output — active ribosome production."
+  }
+ },
+ "SNORD3A": {
+  "sum": "U3 snoRNA, essential for the first cuts of pre-ribosomal RNA in the nucleolus — without it, no small ribosomal subunits are made.",
+  "loc": [
+   "nucleolus"
+  ],
+  "lv": {
+   "-4": "Small ribosomal subunits can’t be produced, choking protein synthesis.",
+   "-2": "Slower ribosome production.",
+   "2": "Ribosome production is ramping up.",
+   "4": "Strong ribosome biogenesis — a feature of fast-growing cells."
+  }
+ }
+}

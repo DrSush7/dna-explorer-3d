@@ -1,0 +1,11 @@
+import json,glob,hashlib,os,shutil
+L=json.loads(json.load(open('/tmp/claude-tool-results/a73e5b02-3733-5731-adc7-39e7f1b11eaf/toolu_01TPk5GZykvKM6eUYLoAXkVR-e29b2281.json'))[0]['text'])['files']; by={}
+for f in L: by.setdefault(f['sha256'],[]).append(f['path'])
+n=0
+for p in glob.glob('/tmp/claude-tool-results/a73e5b02-3733-5731-adc7-39e7f1b11eaf/mcp-claude-artifacts-blob-17982283*.json')+glob.glob('/tmp/claude-tool-results/a73e5b02-3733-5731-adc7-39e7f1b11eaf/mcp-claude-artifacts-blob-17982282*.json'):
+    for q in by.get(hashlib.sha256(open(p,'rb').read()).hexdigest(),[]):
+        d='age/mref_live/' if q.startswith('mref/') else 'dist/'; os.makedirs(os.path.dirname(d+q),exist_ok=True); shutil.copy(p,d+q); n+=1
+print('placed',n); os.makedirs('dist/mref',exist_ok=True); ok=0; sz=0
+for c in range(25):
+    A=[json.load(open(f'age/mref_live/mref/{t}_{c}.json')) for t in range(5)]; json.dump(A,open(f'dist/mref/{c}.json','w'),separators=(',',':')); B=json.load(open(f'dist/mref/{c}.json')); ok+=B==A; sz+=os.path.getsize(f'dist/mref/{c}.json')
+print('merged files equal to the originals:',ok,'of 25;',round(sz/1e6,1),'MB'); print({k:len(v) for k,v in zip('01234',A)}, str(list(json.load(open('dist/mref/5.json'))[0].items())[:1])[:200])

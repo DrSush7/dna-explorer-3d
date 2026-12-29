@@ -1,0 +1,116 @@
+The checks of the build, one script after another: cut at the ######## lines.
+
+######## check_bends.py ########
+import json,numpy as np
+V={c:i for i,c in enumerate('ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/')}; T=np.zeros(128,np.int64); 
+for c,i in V.items(): T[ord(c)]=i
+def rd(root,c,ks):
+    P,D,A=[],[],[]
+    for k in ks:
+        q=np.frombuffer(json.load(open(f'{root}/ab/{c}_{k}.json'))['d'].encode(),np.uint8).reshape(-1,4); v=T[q]; v=v[:,0]<<18|v[:,1]<<12|v[:,2]<<6|v[:,3]
+        p=k*32_000_000+np.cumsum(v>>12); m=(v&4095)!=4095; P.append(p[m]); D.append((v[m]>>6)&63); A.append(v[m]&63)
+    return map(np.concatenate,(P,D,A))
+a=dict(); P,D,A=rd('/home/claude/live',7,range(5)); p,d,q=rd('/home/claude/gse/dist',7,range(5)); print('chr8 live',len(P),'new',len(p))
+i=np.searchsorted(p,P); i=np.minimum(i,len(p)-1); hit=p[i]==P; print('live sites found at the same base',hit.sum(),'same angle',(d[i][hit]==D[hit]).sum(), 'angle off by one step', (abs(d[i][hit]-D[hit])==1).sum())
+df=(q[i][hit]-A[hit])&63; j=np.flatnonzero(np.diff(P[hit])>0); same=((np.diff(df)+32)&63)-32
+print('direction relative to the site before: within 1/64 turn', (abs(same)<=1).mean().round(4), 'within 2', (abs(same)<=2).mean().round(5))
+
+######## check_cpg.py ########
+"""Every CpG of the ageing and clock layers must sit on a CG of hg38 (positions read from the app's own files)."""
+import json,numpy as np
+O=json.load(open('mut/hg38.json')); M=np.memmap('mut/hg38.bin',np.uint8,'r'); V=np.zeros(128,np.int64); 
+for i,c in enumerate('ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'): V[ord(c)]=i
+n=ok=0
+for c in range(22):
+    o=json.load(open(f'dist/am/{c}.json')); a=V[np.frombuffer(o['d'].encode(),np.uint8).reshape(-1,49)[:,:5]]; p=np.cumsum(a@(64**np.arange(4,-1,-1))); b=O[str(c+1)][0]; g=(M[b+p-1]==67)&(M[b+p]==71); n+=len(p); ok+=int(g.sum())
+print('ageing CpGs on a CG',ok,'of',n); n=ok=0; CH=[*map(str,range(1,23)),'X','Y','MT']
+for c in range(25):
+    for r in json.load(open(f'dist/meth/{c}.json')).values():
+        for x in r.get('c',[]): b=O[CH[c]][0]; n+=1; ok+=bytes(M[b+x[1]-1:b+x[1]+1])==b'CG'
+print('clock CpGs on a CG',ok,'of',n)
+
+######## check_letters.py ########
+"""New letters against today's app, chromosome 8 and one intron file: every gene in both must have the same bases."""
+import json,collections
+L='/home/claude/live/'; N='/home/claude/gse/dist/'
+old=json.load(open(L+'genes.json')); new=json.load(open(N+'genes.json')); at={g[1]:i for i,g in enumerate(new)}
+fo={};fn={}
+for i,g in enumerate(old): fo.setdefault(g[2],i)
+for i,g in enumerate(new): fn.setdefault(g[2],i)
+c=7
+for f in ('dna/p','dna/t','dna/u','seq/'):
+    a=json.load(open(f'{L}{f}{c}.json')); b=json.load(open(f'{N}{f}{c}.json')); s=d=0; ex=[]
+    for k,v in a.items():
+        g=old[fo[c]+int(k)]; w=b.get(str(at[g[1]]-fn[c]))
+        if v==w: s+=1
+        else: d+=1; ex.append((g[0],v[:2],w and w[:2]))
+    print(f,'same',s,'different',d,str(ex)[:120])
+O=[0,1412,2787,4185,5386,6682,8058,9410,10901,12339,13688,15238,16626,17961,19619,21083,22390,24199,25564,27118,28629,30161,31972,33543]; F=json.load(open('/home/claude/gse/build/intr_first.json'))
+import bisect; a=json.load(open(L+'intr/10.json')); s=d=0; ex=[]; cache={}
+for k,v in a.items():
+    g=old[O[10]+int(k)]; j=at[g[1]]; f=bisect.bisect_right(F,j)-1; cache.setdefault(f,None) or cache.__setitem__(f,json.load(open(f'{N}intr/{f}.json')))
+    w=cache[f].get(str(j-F[f])); s+=v==w; d+=v!=w; ex+= [(g[0],v[1:],w and w[1:])] if v!=w else []
+print('intr/10 same',s,'different',d,str(ex)[:120])
+
+######## check_mane.mjs ########
+// the app's own files read with the app's own code, against MANE Select 1.5: exons, coding range and protein of every gene in both.   node check_mane.mjs <mane.json from check_mane.py>
+import fs from 'fs'; import { protein, decode2bit } from '/tmp/mut_b.mjs';
+const D = '/home/claude/gse/dist/', J = (p) => JSON.parse(fs.readFileSync(p, 'utf8')), G = J(D + 'genes.json'), M = J(process.argv[2]), first = []; G.forEach((g, i) => { if (first[g[2]] == null) first[g[2]] = i; });
+const S = [...Array(25).keys()].map((c) => J(D + `struct/${c}.json`)), Q = [...Array(25).keys()].map((c) => J(D + `seq/${c}.json`)); const T = { inBoth: 0, exons: 0, coding: 0, withProtein: 0, protein: 0 }, bad = []; let noStart = 0, stops = 0, pc = 0; const st = [];
+G.forEach((g, i) => { const k = i - first[g[2]], r = S[g[2]][k], q = Q[g[2]][k], m = M[g[1]], p = q ? protein(decode2bit(q[1], q[0]), g[2] === 24, g[0]).replace(/\*$/, '') : null;
+  if (g[6] === 'pc') { pc++; if (!p) noStart++; else if (p.includes('*')) { stops++; if (st.length < 15) st.push(g[0]); } }
+  if (!m) return; T.inBoth++; const same = (a, b) => JSON.stringify(a) === JSON.stringify(b), e = same(r[1].slice().sort((a, b) => a[0] - b[0]), m.e); T.exons += e; if (m.c) { T.coding += same(r[2], m.c); } if (m.p) { T.withProtein++; if (p === m.p) T.protein++; else bad.push([g[0], e, p && p.slice(0, 14), m.p.slice(0, 14), p && p.length, m.p.length]); } });
+console.log(T, '| coding genes', pc, 'without a sequence', noStart, 'with a stop inside', stops, st); console.log(bad.slice(0, 20), bad.length);
+
+######## check_mane.py ########
+import gzip,re,json,collections,sys
+W='/home/claude/raw/MANE.GRCh38.v1.5.'; ex=collections.defaultdict(list); cd={}; sel=set(); p={}; g=None
+for l in gzip.open(W+'ensembl_genomic.gtf.gz','rt'):
+    if l[0]=='#' or 'MANE_Select' not in l: continue
+    c=l.split('\t'); i=re.search(r'gene_id "(ENSG\d+)',l)[1]
+    if c[2]=='exon': ex[i].append([int(c[3]),int(c[4])])
+    elif c[2] in('CDS','stop_codon'): x=cd.setdefault(i,[int(c[3]),int(c[4])]); x[0]=min(x[0],int(c[3])); x[1]=max(x[1],int(c[4]))
+t={}
+for l in gzip.open(W+'ensembl_genomic.gtf.gz','rt'):
+    if '\ttranscript\t' in l and 'MANE_Select' in l: t[re.search(r'transcript_id "([^"]+)',l)[1]]=re.search(r'gene_id "(ENSG\d+)',l)[1]
+for l in gzip.open(W+'ensembl_protein.faa.gz','rt'):
+    if l[0]=='>': m=re.search(r'transcript:(\S+)',l); g=t.get(m[1]) if m else None; g and p.setdefault(g,[])
+    elif g: p[g].append(l.strip())
+json.dump({i:{'e':sorted(ex[i]),'c':cd.get(i),'p':''.join(p.get(i,[])).rstrip('*')} for i in ex},open('/tmp/mane.json','w')); print(len(ex),len(p))
+
+######## check_mref.py ########
+"""New reference methylation (GEO sample files, pooled) against the one published before (UCSC tracks), chromosomes 8 and 21: same CpG, level 0-35."""
+import json,numpy as np,collections
+L='/home/claude/live/';N='/home/claude/gse/dist/'; o=json.load(open(L+'genes.json')); n=json.load(open(N+'genes.json')); at={g[1]:i for i,g in enumerate(n)}
+fo={};fn={}
+for i,g in enumerate(o): fo.setdefault(g[2],i)
+for i,g in enumerate(n): fn.setdefault(g[2],i)
+B={c:i for i,c in enumerate('0123456789abcdefghijklmnopqrstuvwxyz')}; B['.']=-1
+for t in range(5):
+    X=[];Y=[];bad=0
+    for c in (7,20):
+        a=json.load(open(f'{L}mref/{c}.json'))[t]; b=json.load(open(f'{N}mref/{c}.json'))[t]
+        for k,r in a.items():
+            q=b[str(at[o[fo[c]+int(k)][1]]-fn[c])]
+            for u,v in zip(r,q):
+                if len(u)!=len(v): bad+=1; continue
+                X+=[B[x] for x in u]; Y+=[B[x] for x in v]
+    X,Y=np.array(X),np.array(Y); m=(X>=0)&(Y>=0); d=abs(X-Y)[m]
+    print(t,'CpGs',len(X),'parts of another length',bad,'no data before',(X<0).mean().round(3),'now',(Y<0).mean().round(3),'r',np.corrcoef(X[m],Y[m])[0,1].round(4),'equal',(d==0).mean().round(3),'within 1',(d<=1).mean().round(3),'within 3',(d<=3).mean().round(3),'mean before/now',X[m].mean().round(2),Y[m].mean().round(2))
+
+######## compare_struct.py ########
+import json,collections
+old=json.load(open('/home/claude/live/genes.json')); new=json.load(open('/home/claude/gse/build/genes9.json')); at={g[1]:i for i,g in enumerate(new)}
+fo={};fn={}
+for i,g in enumerate(old): fo.setdefault(g[2],i)
+for i,g in enumerate(new): fn.setdefault(g[2],i)
+So={c:json.load(open(f'/home/claude/live/struct/{c}.json')) for c in range(25)}; Sn={c:json.load(open(f'/home/claude/gse/build/struct/{c}.json')) for c in range(25)}
+co=collections.Counter(g[2] for g in old); print('short struct files', [(c,len(So[c]),co[c]) for c in range(25) if len(So[c])!=co[c]], [(c,len(Sn[c])) for c in range(25) if len(Sn[c])!=collections.Counter(g[2] for g in new)[c]])
+n=collections.Counter(); ex=[]
+for i,g in enumerate(old):
+    j=at[g[1]]; h=new[j]; n['position same' if g[1:8]==h[1:8] else 'position differs']+=1; n['name changed']+=g[0]!=h[0]
+    k=i-fo[g[2]]; a=So[g[2]][k] if k<len(So[g[2]]) else 0; b=Sn[g[2]][j-fn[g[2]]]
+    if not a: n['had none: '+g[6]+(' now coding' if b[2] else '')]+=1; continue
+    k='struct same' if a==b else 'exons differ' if a[1]!=b[1] else 'cds differ'; n[k]+=1; n[k+' '+g[6]]+=1
+    if k!='struct same' and len(ex)<5: ex.append((g[0],a,b))
+print(dict(n)); print(str(ex)[:1200])

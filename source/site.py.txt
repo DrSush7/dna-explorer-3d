@@ -1,0 +1,33 @@
+# The page as a site of its own: every published file, the large data files under data/<id>.json, and an index.html for a normal web server.
+# usage: site.py <list_files answer> <live_assets.json> <out folder>      every file is checked against the checksum of the live version, or comes from dist/ and src/ when it is newer
+import json,sys,os,hashlib,shutil,re,html
+W='/home/claude/w/'; O=sys.argv[3].rstrip('/')+'/'; a=json.load(open(sys.argv[1])); F=json.loads(a[0]['text'])['files'] if isinstance(a[0],dict) and 'text' in a[0] else a; A=json.load(open(sys.argv[2]))
+sha=lambda p: hashlib.sha256(open(p,'rb').read()).hexdigest(); shutil.rmtree(O,ignore_errors=True); os.makedirs(O+'data')
+have=json.load(open('/tmp/have.json')); bad=[]; n=tot=0
+def put(p,q): global_dir=os.path.dirname(O+q); os.makedirs(global_dir,exist_ok=True); shutil.copyfile(p,O+q)
+for f in F:
+    q=f['path']
+    if q in ('index.html','app.js') : continue
+    for p in (W+'pub18/'+q,W+'live_copy/'+q,have.get(q,''),W+'dist/'+q,W+'src/'+q[7:] if q.startswith('source/') else ''):
+        if p and os.path.isfile(p) and os.path.getsize(p)==f['size'] and sha(p)==f['sha256']: put(p,q); n+=1; tot+=f['size']; break
+    else: bad.append(q) if not (q.startswith('source/') and os.path.isfile(W+'src/'+q[7:])) else None
+for x in A:
+    p=os.path.realpath(W+'dist/_blob/'+x['opaque_id'])
+    if os.path.getsize(p)!=x['size_bytes'] or sha(p)!=x['sha256']: bad.append(x['opaque_id']); continue
+    put(p,f"data/{x['opaque_id']}.json"); n+=1; tot+=x['size_bytes']
+for f in sorted(os.listdir(W+'src')):   # the newest source beside the page
+    if f.endswith('.js') and os.path.isfile(W+'src/'+f): put(W+'src/'+f,'source/'+f)
+put(W+'src/index.html','source/index.html.txt'); put(W+'pub6/source/README.md','source/README.md'); put(W+'pack/site.py','source/site.py.txt'); shutil.copyfile(W+'dist/app.js',O+'app.js')
+t=open(W+'src/index.html').read(); v=sha(W+'dist/app.js')[:10]; D=re.search(r'<meta name="claude:search" content="([^"]*)">',t)[1]
+short='The human genome in 3D, from chromosomes to single letters: every gene, disease mutations, methylation with age, enhancers and transcription factors. Search any place and download what is known there.'
+icon="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2303142a'/%3E%3Cpath d='M10 4c0 8 12 8 12 16 0 4-3 6-3 8M22 4c0 8-12 8-12 16 0 4 3 6 3 8' fill='none' stroke='%233fd4ff' stroke-width='2.6' stroke-linecap='round'/%3E%3Cpath d='M12 8h8M12 21h8' stroke='%23ffcf5a' stroke-width='2'/%3E%3C/svg%3E"
+def sub(a,b):
+    global t; assert t.count(a)==1,(t.count(a),a[:60]); t=t.replace(a,b)
+sub('<link rel="artifact-thumbnail" href="thumb.png">\n',f'<link rel="icon" href="{icon}">\n')
+sub(re.search(r'<meta name="claude:search"[^>]*>',t)[0],f'<meta name="description" content="{html.escape(short)}">\n<meta property="og:title" content="DNA Explorer 3D">\n<meta property="og:description" content="{html.escape(short)}">\n<meta property="og:type" content="website">\n<meta property="og:image" content="{os.environ.get("SITE","")}thumb.png">\n<meta name="twitter:card" content="summary_large_image">')
+sub('<script src="app.js"></script>',f"<script>window.DATA_DIR='data/'</script>\n<script src=\"app.js?v={v}\"></script>")
+open(O+'index.html','w').write(t)
+open(O+'_headers','w').write('/data/*\n  Cache-Control: public, max-age=31536000, immutable\n/source/*\n  X-Robots-Tag: noindex\n')   # Cloudflare Pages
+open(O+'.nojekyll','w').write('')                                                                                              # GitHub Pages
+S=[(os.path.getsize(os.path.join(r,x)),os.path.relpath(os.path.join(r,x),O)) for r,_,fs in os.walk(O) for x in fs]
+print('checked',n,'files,',tot,'bytes; wrong or missing',len(bad),bad[:8]); print('site',len(S),'files',sum(s for s,_ in S),'bytes; largest',max(S)); ids='|'.join(['6be4'+'3dbd','3344'+'4b80']); print('account ids in the site:',os.popen(f"grep -rlE '{ids}' {O}").read().split() or 'none')

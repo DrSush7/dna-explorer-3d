@@ -1,0 +1,44 @@
+"""Reference methylation (mref/{c}.json) from the per-sample files of the Human Methylation Atlas at GEO (GSE186458, Loyfer et al. 2023), hg38 .beta files: for every CpG of the
+genome in order (chr1-22, X, Y, M) one byte methylated reads, one byte all reads. Samples of a cell type are pooled: methylated reads of all / reads of all; at least 5 reads.
+usage: mref.py <site folder: genes.json, struct/, chrom.json> <hg38.bin> <hg38.json> <folder with .beta files> <pooled cache .npy>
+Output as before: [type 0 .. 4], each {gene: [promoter, terminator, 5'UTR, 3'UTR]}, one character per CpG in reading order, base-36 level 0-35, '.' = no reads.
+Until 27 Dec 2026 the values came from the UCSC tracks of the same data; check_mref.py compares the two."""
+import sys, json, glob, os, collections, numpy as np
+D, BIN, IDX, BETA, CACHE = sys.argv[1:6]; OFF = json.load(open(IDX)); M = np.memmap(BIN, np.uint8, 'r'); CH = [*map(str, range(1, 23)), 'X', 'Y', 'MT']
+TYPES = [r'Blood-Granulocytes', r'Blood-T-', r'Liver-Hepatocytes', r'(Cortex-)?Neuron', r'Skeletal-Muscle']
+import re
+P = []; n0 = [0]
+for c in range(25): o, n = OFF[CH[c]]; s = M[o:o + n]; p = np.flatnonzero((s[:-1] == 67) & (s[1:] == 71)); P.append(p + 1); n0.append(n0[-1] + len(p))
+print('CpGs in hg38', n0[-1]); files = sorted(glob.glob(BETA + '/*.beta'))
+if os.path.exists(CACHE): V = np.load(CACHE)
+else:
+    V = np.full((5, n0[-1]), 255, np.uint8)
+    for t, r in enumerate(TYPES):
+        F = [f for f in files if re.search(r'^GSM\d+_' + r, os.path.basename(f))]; m = np.zeros(n0[-1], np.uint32); a = np.zeros(n0[-1], np.uint32)
+        for f in F: b = np.fromfile(f, np.uint8).reshape(-1, 2); assert len(b) == n0[-1], (f, len(b)); m += b[:, 0]; a += b[:, 1]
+        k = a >= 5; V[t, k] = np.rint(m[k] / a[k] * 35); print(r, len(F), 'samples, CpGs with 5+ reads', round(k.mean() * 100, 1), '%')
+    np.save(CACHE, V)
+B36 = np.frombuffer(b'0123456789abcdefghijklmnopqrstuvwxyz' + b'.' * 220, np.uint8); G = json.load(open(D + '/genes.json')); by = collections.defaultdict(list); [by[g[2]].append(i) for i, g in enumerate(G)]
+os.makedirs(D + '/mref', exist_ok=True); st = collections.Counter(); size = 0
+for c in range(25):
+    S = json.load(open(f'{D}/struct/{c}.json')); L = OFF[CH[c]][1]; pos = P[c]; T = [{} for _ in range(5)]; o = OFF[CH[c]][0]
+    def part(pcs, plus):   # pcs in reading order; a CG made only by joining two exons is no CpG of the genome: '.'
+        idx = []
+        for q, (a, b) in enumerate(pcs):
+            if q:
+                x, y = pcs[q - 1], (a, b); l = M[o + (x[1] if plus else x[0]) - 1]; r = M[o + (a if plus else b) - 1]
+                if (l, r) == ((67, 71) if plus else (71, 67)): idx.append(np.array([-1]))
+            i = np.arange(np.searchsorted(pos, a), np.searchsorted(pos, b)); idx.append(i if plus else i[::-1])   # position of the C, its G still inside the piece
+        return np.concatenate(idx) if idx else np.zeros(0, int)
+    for k, i in enumerate(by[c]):
+        s, E, cd = S[k]; X = sorted(map(tuple, E)); a, b = X[0][0], X[-1][1]; plus = s == 1; lo, hi = [(max(1, a - 1000), a - 1)], [(b + 1, min(L, b + 1000))]; u5 = u3 = []
+        if cd:
+            l = [(x, min(y, cd[0] - 1)) for x, y in X if x < cd[0]]; h = [(max(x, cd[1] + 1), y) for x, y in X if y > cd[1]]; u5, u3 = (l, h) if plus else (h[::-1], l[::-1])
+        R = [part(q, plus) for q in ((lo, hi) if plus else (hi, lo))] + [part(u5, plus), part(u3, plus)]
+        for t in range(5):
+            r = []
+            for j, x in enumerate(R):
+                v = np.where(x >= 0, V[t, n0[c] + np.maximum(x, 0)], 255) if len(x) else np.zeros(0, np.uint8); r.append(B36[v].tobytes().decode()); st[('promoter', 'terminator', "5'UTR", "3'UTR")[j], 'all'] += len(v); st[('promoter', 'terminator', "5'UTR", "3'UTR")[j], 'with'] += int((v < 255).sum())
+            T[t][k] = r
+    json.dump(T, open(f'{D}/mref/{c}.json', 'w'), separators=(',', ':')); size += os.path.getsize(f'{D}/mref/{c}.json')
+print({k: f"{st[k, 'with'] / st[k, 'all']:.1%}" for k in ('promoter', 'terminator', "5'UTR", "3'UTR")}, 'MB', round(size / 1e6, 1))

@@ -1,0 +1,31 @@
+# the lists: CpGs that change most clearly with age, per tissue and across tissues, each with the gene it sits in
+import json, numpy as np, collections
+A='/home/claude/gse/age/'; D='/home/claude/gse/dist/'; G=json.load(open(D+'genes.json')); CHR=[str(i) for i in range(1,23)]; pos=json.load(open(A+'pos.json')); z=np.load(A+'all.npz'); ids=z['ids']; L,S,Q,T=z['L'],z['S'],z['Q'],z['T']; ORD=[9,1,2,3,4,5,6,7,8]
+by=collections.defaultdict(list)
+for i,g in enumerate(G): by[g[2]].append((g[3],g[4],i))
+def gene(i):
+    if i not in pos or pos[i][0] not in CHR: return None
+    c=CHR.index(pos[i][0]); p=pos[i][1]; b=None
+    for s,e,k in by[c]:
+        if s-1000<=p<=e+1000:
+            g=G[k]; tss=s if g[5]==1 else e; w=(g[6]!='pc', '.' in g[0] or '-AS' in g[0], abs(p-tss))
+            if b is None or w<b[0]: b=(w,k)
+    return b and b[1]
+L,S,Q,T=[x[:,ORD] for x in (L,S,Q,T)]; out={'t':[],'all':[]}
+names=['blood','breast','colon','kidney','lung','muscle','ovary','prostate','testis']
+for t in range(9):
+    good=(Q[:,t]<.05); o=np.argsort(-np.abs(np.where(good,T[:,t],0)))[:6000]; o=[j for j in o if good[j] and abs(S[j,t])>=0.012]; seen=set(); r=[]
+    for j in o:
+        k=gene(str(ids[j])); 
+        if k is None or k in seen: continue
+        seen.add(k); r.append([k,pos[str(ids[j])][1],str(ids[j]),round(float(L[j,t]*100),1),round(float(S[j,t]*100),2)]); 
+        if len(r)==16: break
+    out['t'].append(r); print(names[t],[f"{G[x[0]][0]} {x[4]:+.1f}" for x in r[:12]])
+up=((Q<.05)&(S>0)).sum(1); dn=((Q<.05)&(S<0)).sum(1); n=np.maximum(up,dn); score=n*100+np.nansum(np.minimum(np.abs(T),8),1); seen=set()
+for j in np.argsort(-score)[:400]:
+    k=gene(str(ids[j]))
+    if k is None or k in seen: continue
+    seen.add(k); out['all'].append([k,pos[str(ids[j])][1],str(ids[j]),int(n[j]),1 if up[j]>=dn[j] else -1])
+    if len(out['all'])==20: break
+print('many tissues',[f"{G[x[0]][0]} {x[3]}{'+' if x[4]>0 else '-'} {x[2]}" for x in out['all']]); json.dump(out,open(D+'am/top.json','w'),separators=(',',':'))
+print('sites changing in n tissues:',{i:int((n>=i).sum()) for i in range(1,10)}, 'both directions:',int(((up>0)&(dn>0)).sum()))

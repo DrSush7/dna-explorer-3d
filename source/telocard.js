@@ -1,0 +1,42 @@
+// Text and charts for the telomere view, and the "chromosome ends" lists on the genome and chromosome cards.
+import { esc } from './anatomy.js';
+import { lengthAt, SHELT, TELOMERASE, LO, HI } from './telo.js';
+const CH = (i) => (i < 22 ? String(i + 1) : i === 22 ? 'X' : 'Y'), kb = (x, d = 2) => (x / 1000).toFixed(d);
+export const endName = (k) => CH(k >> 1) + (k & 1 ? 'q' : 'p'), endOf = (c, arm) => c * 2 + (arm === 'q' ? 1 : 0), armWord = (arm) => (arm === 'p' ? 'short arm' : 'long arm');
+const clear = (e) => e.b && Math.abs(e.b[0]) > 1.96 * e.b[1];
+
+// all 39 ends measured one by one, shortest to longest at this age
+export function endsBars(D, age, sel = -1) {
+  const L = D.ends.map((e, k) => [k, e]).filter((x) => x[1].m).map(([k, e]) => [k, lengthAt(D, e, age)]).sort((a, b) => a[1] - b[1]), w = 336, h = 96, bw = w / L.length, mx = 6300;
+  return `<svg class="endbars" viewBox="0 0 ${w} ${h + 14}" role="img" aria-label="Telomere length of 39 chromosome ends">${L.map(([k, v], i) => `<g data-end="${k}" class="${k === sel ? 'on' : ''}"><title>${endName(k)}: ${kb(v)} kb</title><rect class="hit" x="${(i * bw).toFixed(1)}" y="0" width="${bw.toFixed(1)}" height="${h + 14}"/><rect class="b" x="${(i * bw + 1).toFixed(1)}" y="${(h - v / mx * h).toFixed(1)}" width="${(bw - 2).toFixed(1)}" height="${(v / mx * h).toFixed(1)}" rx="1.5"/></g>`).join('')}<text x="0" y="${h + 11}">shortest: ${endName(L[0][0])}, ${kb(L[0][1], 1)} kb</text><text x="${w}" y="${h + 11}" text-anchor="end">longest: ${endName(L[L.length - 1][0])}, ${kb(L[L.length - 1][1], 1)} kb</text></svg>`;
+}
+export const genomeEnds = (D) => `<h3>Chromosome ends</h3>${endsBars(D, 47)}<p class="mnote">Average telomere length of each chromosome end, in blood. Click a bar to go to that tip. The short arms of 13, 14, 15, 21 and 22 and the ends of X and Y are too alike to be told apart.</p>`;
+export const chromEnds = (D, c) => `<h3>Its two telomeres</h3><div class="twoends">${['p', 'q'].map((a) => { const k = endOf(c, a), e = D.ends[k]; return `<button type="button" data-end="${k}"><b>${a === 'p' ? 'Short' : 'Long'}-arm end ›</b><small>${e.m ? `${kb(e.m, 1)} kb on average` : 'not measured on its own'}</small></button>`; }).join('')}</div>`;
+
+const X = (a) => 30 + a / 100 * 298, Y = (v) => 114 - v / 9000 * 104;
+export function teloChart(D, k, age) {
+  const e = D.ends[k]; let s = ''; for (const v of [0, 3000, 6000, 9000]) s += `<line x1="30" x2="328" y1="${Y(v)}" y2="${Y(v)}" class="gl"/><text x="25" y="${Y(v) + 3}" text-anchor="end">${v / 1000}</text>`; for (const a of [0, 20, 40, 60, 80, 100]) s += `<text x="${X(a)}" y="127" text-anchor="middle">${a}</text>`;
+  const line = (f, c) => `<line x1="${X(LO)}" x2="${X(HI)}" y1="${Y(lengthAt(D, f, LO)).toFixed(1)}" y2="${Y(lengthAt(D, f, HI)).toFixed(1)}" class="${c}"/>`; D.ends.forEach((f, j) => { if (f.m && j !== k) s += line(f, 'ot'); }); s += line(e, 'me');
+  s += `<circle class="birth" cx="${X(0)}" cy="${Y(7986)}" r="4"/><text x="${X(0) + 8}" y="${Y(7986) + 3}">at birth, all ends</text><line class="nowl" x1="${X(age)}" x2="${X(age)}" y1="10" y2="114"/><circle class="nowc" cx="${X(age)}" cy="${Y(lengthAt(D, e, age))}" r="4.5"/>`;
+  return `<div class="agechart telochart"><svg viewBox="0 0 336 132" role="img" aria-label="Telomere length against age">${s}</svg><p class="mnote">Thousand bases against age. Bold: ${e.m ? `this end, ${endName(k)}` : 'the average of the 39 measured ends'}. Thin: the other ends. The dot is newborn blood, from a different study and method.</p></div>`;
+}
+const lev = (t, age) => (t[5] ? t[2] + t[3] * (Math.min(79, Math.max(20, age)) - 50) / 10 : t[2]);
+export function tissueRows(D, age) {
+  const T = D.tis.map((t) => [...t, t[3] / t[2] * 100]).sort((a, b) => b[5] - a[5] || a[6] - b[6]); return `<div class="tt">${T.map((t) => `<div class="${t[5] ? '' : 'nc'}" title="${t[1]} people"><span>${esc(t[0])}</span><i><u style="width:${(lev(t, age) / 2 * 100).toFixed(1)}%"></u></i><b>${t[5] ? `−${Math.abs(t[6]).toFixed(0)}%` : 'no clear change'}</b></div>`).join('')}</div>`;
+}
+export function teloCard(D, k, age, { arm, chr, has }) {
+  const e = D.ends[k], L = lengthAt(D, e, age), rk = e.m ? D.rank.indexOf(e) + 1 : 0, nm = endName(k), part = (q) => `<div class="prow"><i style="background:${q.col}"></i><b>${q.k}</b><span>${q.does}</span>${has(q.g) ? `<button type="button" class="fgene" data-gene="${q.g}" style="--c:${q.col}">${q.g} ›</button>` : ''}</div>`;
+  const rate = e.m ? (clear(e) ? `${Math.abs(e.b[0]).toFixed(0)} bases a year` : 'no clear change') : `${Math.abs(D.avg.b).toFixed(0)} bases a year (average)`;
+  return `<button class="x" aria-label="Close">×</button>
+    <div class="kicker" style="--c:#ffbf47"><i></i>In focus · Telomere</div><h2>The tip of ${nm}</h2>
+    <p class="fullname">The end of chromosome ${chr}’s ${armWord(arm)}: the six letters TTAGGG, over and over, folded into a loop that keeps the end from looking like broken DNA.</p>
+    <dl class="facts"><div><dt>Length at age <span class="tage">${Math.round(age)}</span></dt><dd class="tlen">${kb(L)} kb</dd></div><div><dt>Shortens by</dt><dd>${rate}</dd></div>
+      <div><dt>Among 39 ends</dt><dd>${rk ? (rk === 1 ? 'the shortest' : rk === 39 ? 'the longest' : rk <= 19 ? `${rk}${['th', 'st', 'nd', 'rd'][rk % 10 < 4 && (rk < 11 || rk > 13) ? rk % 10 : 0]} shortest` : `${40 - rk}${['th', 'st', 'nd', 'rd'][(40 - rk) % 10 < 4 && (40 - rk < 11 || 40 - rk > 13) ? (40 - rk) % 10 : 0]} longest`) : 'not told apart'}</dd></div><div><dt>Nearest gene</dt><dd>${e.gd < 1e6 ? `${has(e.g) ? `<button type="button" class="linkish" data-gene="${esc(e.g)}">${esc(e.g)}</button>` : esc(e.g)}, ${Math.round(e.gd / 1000)} kb in` : 'none within 1 Mb'}</dd></div></dl>
+    ${e.m ? '' : '<p class="mnote">This end is too similar to other ends for its own length to be measured, so the average of the 39 measured ends is drawn.</p>'}
+    <section class="sec"><h3>Length and age</h3>${teloChart(D, k, age)}</section>
+    <section class="sec"><h3>Every end has its own length</h3><div class="endsbox">${endsBars(D, age, k)}</div><p class="mnote">Click a bar to go there. The order is much the same from person to person, and already at birth.</p></section>
+    <section class="sec"><h3>In other tissues</h3><div class="tisbox">${tissueRows(D, age)}</div><p class="mnote">Average of all ends, compared with a reference DNA sample. The bars follow the slider; the number is the change per ten years.</p></section>
+    <section class="sec"><h3>What guards the end</h3>${SHELT.map(part).join('')}<p class="mnote">Together they are called shelterin. One set is drawn for every 260 bases or so; in cells there can be enough TRF1 and TRF2 to cover every repeat, while TPP1 and POT1 are about ten times rarer.</p></section>
+    <section class="sec"><h3>What rebuilds it</h3>${TELOMERASE.map(part).join('')}<p class="summary">Copying DNA always stops a little short of the end. In HeLa cells with telomerase blocked, about 45 bases are lost at each division. With it on, telomerase adds about 50 bases to roughly seven ends in ten. Most body cells keep it off; TERT is switched on in 73% of 6,835 tumours studied.</p><p class="summary">An end too short to be capped is read as broken DNA, and the cell stops dividing or dies.</p></section>
+    <p class="source">Lengths and yearly change by chromosome end: blood of 2,311 people aged 17–90, long-read sequencing (Jain et al., Nat Commun 2026; yearly change from its Supplementary Data 7; the averages are not in its data tables and were read from its figure 4a, ±20 bases). The order of the ends is firmer than their exact length: average length differed between that study’s own sequencing batches, from under 3 to about 5 kb. Newborn blood: Karimian et al., Science 2024. Tissues: GTEx, 6,391 samples (Demanelis et al., Science 2020), ages in ten-year bands. Group averages across different people; they say nothing about one person’s age or health. Letters: T2T-CHM13, a laboratory cell line, so its own telomere lengths are not used. Loop: Griffith et al., Cell 1999; Doksani et al., Cell 2013; drawn as half of the telomere, real loops vary: in human blood cells the loop averaged 2.9 kb of an 8.3 kb end (27 loops). What share of telomeres is looped at any moment is not known. Shelterin: de Lange, Annu Rev Genet 2018; Takai et al., J Biol Chem 2010. Telomerase: Zhao et al., Cell 2009; Ghanim et al., Nature 2021; Barthel et al., Nat Genet 2017.</p>`;
+}

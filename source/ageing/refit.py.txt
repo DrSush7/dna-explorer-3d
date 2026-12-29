@@ -1,0 +1,108 @@
+"""Methylation with age, refitted with the cell mix taken into account (26 Dec 2026). Replaces the fits of design.py/reg.c/stats.py; the CpG records stay the same.
+usage: refit.py <folder with the matrices> <site folder> <pos.json> <gtex_matrix.txt.gz> <hannum_meta.txt> <out.npz>
+
+matrices: made by to_matrix.c from GSE213478 (gtex), GSE40279 (hannum) and GSE35069 (reinius: sorted blood cells): NAME.ids (16 bytes per CpG) + NAME.u16 (beta x 60000, 65535 = missing);
+          NAME.cols = the sample names in column order, one per line.
+model, one tissue at a time:  methylation ~ age + covariates
+  GTEx tissues: sex, autolysis score of the tissue (0-3), smoking, and the leading axes of variation between samples (each one that holds at least 10% of it)
+  blood:        sex, ethnicity, plate, and the share of six white-cell types, estimated for every person from the sorted cells (Houseman's method, 600 marker CpGs)
+Why: in the GTEx prostate samples autolysis rises with age, and one axis of cell mix holds 41% of the variation. Without them 170,922 CpGs seemed to change with age and only 57%
+of those went the same way in an independent study; with them 10,536, of which 78%. Known ageing CpGs (ELOVL2, FHL2) keep their change."""
+import sys, json, gzip, os, collections, numpy as np
+from scipy import stats
+from scipy.optimize import nnls
+M, D, POS, GMETA, HMETA, OUT = sys.argv[1:7]
+pos = json.load(open(POS)); CHR = [str(i) for i in range(1, 23)]
+def load(n):
+    ids = np.array([x.decode() for x in np.fromfile(f'{M}/{n}.ids', 'S16')]); cols = open(f'{M}/{n}.cols').read().split('\n')[:-1]
+    return ids, np.memmap(f'{M}/{n}.u16', 'uint16', 'r').reshape(len(ids), len(cols)), cols
+def get(m, rows, cols):
+    x = m[rows][:, cols].astype('float32'); bad = x == 65535; x /= 60000; miss = bad.mean(1)
+    if bad.any(): x[bad] = np.nan; mu = np.nanmean(np.where(miss[:, None] == 1, 0, x), 1); r = np.where(np.isnan(x)); x[r] = mu[r[0]]
+    return x, miss
+def fit(m, cols, X):  # level at 50, change per decade, t; no result where over 5% of the samples are missing
+    I = np.linalg.inv(X.T @ X); H = X @ I; df = len(X) - X.shape[1]; out = np.full((len(m), 3), np.nan, 'float32')
+    for a in range(0, len(m), 50000):
+        y, miss = get(m, np.arange(a, min(a + 50000, len(m))), cols); b = y @ H; rss = np.maximum((y ** 2).sum(1) - ((y @ X) * b).sum(1), 1e-12); r = np.stack([b[:, 0], b[:, 1], b[:, 1] / np.sqrt(rss / df * I[1, 1])], 1); r[miss > .05] = np.nan; out[a:a + 50000] = r
+    return out, df
+def fdr(t, df):
+    q = np.full(len(t), np.nan); ok = np.isfinite(t); p = 2 * stats.t.sf(np.abs(t[ok]), df); o = np.argsort(p); r = p[o] * len(p) / np.arange(1, len(p) + 1); z = np.empty(len(p)); z[o] = np.minimum(np.minimum.accumulate(r[::-1])[::-1], 1); q[ok] = z; return q
+def full(X):
+    k = [0]
+    for c in range(1, X.shape[1]):
+        if np.linalg.matrix_rank(X[:, k + [c]]) == len(k) + 1: k.append(c)
+    return X[:, k]
+cen = lambda v: np.asarray(v, float) - np.mean(v, 0)
+def dummies(v): c = collections.Counter(v); return [cen([x == l for x in v]) for l, n in c.most_common()[1:] if n >= 3]
+def axes(ids, m, cols, C, k=6):
+    auto = np.where([pos.get(i, ['X'])[0] in CHR for i in ids])[0]; x, miss = get(m, np.sort(np.random.default_rng(0).choice(auto, 60000, replace=False)), cols); x = x[miss < .05]; x = x[np.argsort(-x.var(1))[:10000]]
+    Q, _ = np.linalg.qr(C); x = x - (x @ Q) @ Q.T; _, s, V = np.linalg.svd(x, full_matrices=False); e = s ** 2 / (s ** 2).sum(); n = int((e[:k] >= .10).sum()); return V[:n].T * np.sqrt(len(cols)), e[:k]
+def meta(lines):
+    R = {}
+    for l in lines:
+        if not l.startswith('!Sample_'): continue
+        r = l.rstrip('\n').split('\t'); v = [x.strip('"') for x in r[1:]]
+        if r[0] == '!Sample_characteristics_ch1': R[v[0].split(': ')[0]] = [x.split(': ', 1)[1] if ': ' in x else '' for x in v]
+        else: R.setdefault(r[0][8:], v)
+    return R
+NAMES = ['blood', 'breast', 'colon', 'kidney', 'lung', 'muscle', 'ovary', 'prostate', 'testis']; TIS = dict(zip(NAMES[1:], ['Breast - Mammary Tissue', 'Colon - Transverse', 'Kidney - Cortex', 'Lung', 'Muscle - Skeletal', 'Ovary', 'Prostate', 'Testis']))
+res, info = {}, {}
+# ── blood ──
+ids, m, cols = load('hannum'); H = meta(open(HMETA)); at = {x.split()[-1]: i for i, x in enumerate(H['title'])}; ix = [at[c.lstrip('X')] for c in cols]; age = np.array([float(H['age (y)'][i]) for i in ix])
+ri, rm, rc = load('reinius'); CT = ['Gran_', 'CD4+_', 'CD8+_', 'CD14+_', 'CD19+_', 'CD56+_']; col = [[j for j, c in enumerate(rc) if c.startswith(k)] for k in CT]; assert all(len(c) == 6 for c in col)
+hx = {k: i for i, k in enumerate(ids)}; use = np.array([i for i, k in enumerate(ri) if k in hx and pos.get(k, ['X'])[0] in CHR]); R, miss = get(rm, use, np.arange(len(rc))); mk = []
+for k in range(6):
+    a, b = R[:, col[k]], R[:, sum((col[z] for z in range(6) if z != k), [])]; d = a.mean(1) - b.mean(1); t = np.where(miss == 0, d / (np.sqrt(a.var(1, ddof=1) / 6 + b.var(1, ddof=1) / 30) + .005), 0)
+    for sgn in (1, -1): mk += list(np.argsort(-np.where(sgn * d > .2, sgn * t, -1e9))[:50])
+mk = np.unique(mk); ref = np.column_stack([R[mk][:, c].mean(1) for c in col]); hr = np.array([hx[ri[use[i]]] for i in mk]); o = np.argsort(hr); Y, _ = get(m, hr[o], np.arange(len(cols))); ref = ref[o]
+W = np.array([nnls(np.vstack([ref, np.full(6, 10.)]), np.append(Y[:, s], 10))[0] for s in range(len(cols))])
+X = full(np.column_stack([np.ones(len(cols)), (age - 50) / 10, cen([H['gender'][i] == 'F' for i in ix]), cen([H['ethnicity'][i].startswith('Cauc') for i in ix])] + dummies([H['plate'][i] for i in ix]) + [cen(W[:, 1:])]))
+r, df = fit(m, np.arange(len(cols)), X); res['blood'] = (ids, r, fdr(r[:, 2], df)); info['blood'] = dict(n=len(cols), columns=X.shape[1], markers=len(mk), cells=dict(zip([c.rstrip('+_') for c in CT], W.mean(0).round(3).tolist())), cells_with_age=[round(float(stats.spearmanr(W[:, k], age)[0]), 2) for k in range(6)])
+# ── the GTEx tissues ──
+ids, m, cols = load('gtex'); T = meta(gzip.open(GMETA, 'rt')); at = {t: i for i, t in enumerate(T['title'])}; ix = [at[c] for c in cols]; F = lambda k: [T[k][i].strip() for i in ix]; tis, ag, sex, aut, smo = F('tissue'), F('age'), F('Sex'), F('autolysis_score'), F('smoker_status')
+for n, t in TIS.items():
+    j = np.array([i for i in range(len(cols)) if tis[i] == t and not (n == 'breast' and sex[i] == '1')]); a = np.array([int(ag[i][:2]) + 5 for i in j]); C = [np.ones(len(j))]
+    if len({sex[i] for i in j}) > 1: C.append(cen([sex[i] == '2' for i in j]))
+    C.append(cen([['None', 'Mild', 'Moderate', 'Severe'].index(aut[i]) for i in j])); C += dummies([smo[i] for i in j]); C = full(np.column_stack(C)); V, e = axes(ids, m, j, C); X = np.column_stack([C[:, 0], (a - 50) / 10, C[:, 1:], V]); assert np.linalg.matrix_rank(X) == X.shape[1]
+    r, df = fit(m, j, X); res[n] = (ids, r, fdr(r[:, 2], df)); info[n] = dict(n=len(j), columns=X.shape[1], axes=[round(float(x), 3) for x in e[:4]], axes_used=V.shape[1])
+for n in NAMES: _, r, q = res[n]; info[n].update(changing=int((q < .05).sum()), inflation=round(float(np.nanmedian(r[:, 2] ** 2) / .4549), 2))
+# ── into the records of am/{c}.json: characters 11-37, three per tissue; everything else in a record stays as it is ──
+allid = np.unique(np.concatenate([res['blood'][0], ids])); K = {k: i for i, k in enumerate(allid)}; L, S, Tt, Q = (np.full((len(allid), 9), np.nan) for _ in range(4))
+for g, n in enumerate(NAMES): i_, r, q = res[n]; j = np.array([K[k] for k in i_]); L[j, g], S[j, g], Tt[j, g], Q[j, g] = r[:, 0], r[:, 1], r[:, 2], q
+B = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'; ch = np.frombuffer(B.encode(), np.uint8); lut = np.zeros(256, int); lut[ch] = np.arange(64); sig = np.zeros(9, int)
+for c in range(22):
+    f = json.load(open(f'{D}/am/{c}.json')); w = len(f['d']) // f['n']; A = np.frombuffer(f['d'].encode(), np.uint8).reshape(f['n'], w).copy(); num = lut[A[:, 5:10]] @ (64 ** np.arange(4, -1, -1)); j = np.array([K['cg%08d' % x] for x in num]); l, s, q = L[j], S[j], Q[j]
+    lv = np.where(np.isfinite(l), np.clip(np.rint(np.nan_to_num(l) * 250), 0, 250), 255).astype(int); sl = np.clip(np.rint(np.nan_to_num(s) * 2000), -511, 511).astype(int); sl = np.where(sl == 0, np.where(np.nan_to_num(s) < 0, -1, 1), sl); good = np.isfinite(q) & (q < .05); v = lv * 1024 + np.where(good, sl + 512, 0); sig += good.sum(0)
+    for g in range(9):
+        for k, sh in enumerate((12, 6, 0)): A[:, 10 + g * 3 + k] = ch[v[:, g] >> sh & 63]
+    json.dump({'n': f['n'], 'd': A.tobytes().decode()}, open(f'{D}/am/{c}.json', 'w'), separators=(',', ':'))
+for g, n in enumerate(NAMES): info[n]['changing_in_app'] = int(sig[g])
+# ── am/top.json: the CpGs that change most clearly with age, per tissue and across tissues, each with the gene it sits in ──
+G = json.load(open(f'{D}/genes.json')); by = collections.defaultdict(list); [by[g[2]].append((g[3], g[4], i)) for i, g in enumerate(G)]
+def gene(i):
+    if i not in pos or pos[i][0] not in CHR: return None
+    p = pos[i][1]; b = None
+    for s, e, k in by[CHR.index(pos[i][0])]:
+        if s - 1000 <= p <= e + 1000:
+            g = G[k]; w = (g[6] != 'pc' or g[0].startswith('ENSG'), '.' in g[0] or '-AS' in g[0], abs(p - (s if g[5] == 1 else e)))
+            if b is None or w < b[0]: b = (w, k)
+    return b and b[1]
+top = {'t': [], 'all': []}
+for t in range(9):
+    good = Q[:, t] < .05; seen, r = set(), []
+    for j in np.argsort(-np.abs(np.where(good, Tt[:, t], 0)))[:6000]:
+        if not good[j] or abs(S[j, t]) < .012: continue
+        k = gene(str(allid[j]))
+        if k is None or k in seen: continue
+        seen.add(k); r.append([k, pos[str(allid[j])][1], str(allid[j]), round(float(L[j, t] * 100), 1), round(float(S[j, t] * 100), 2)])
+        if len(r) == 16: break
+    top['t'].append(r); print(NAMES[t], [f"{G[x[0]][0]} {x[4]:+.1f}" for x in r[:8]])
+up, dn = ((Q < .05) & (S > 0)).sum(1), ((Q < .05) & (S < 0)).sum(1); n = np.maximum(up, dn); seen = set()
+for j in np.argsort(-(n * 100 + np.nansum(np.minimum(np.abs(Tt), 8), 1)))[:400]:
+    k = gene(str(allid[j]))
+    if k is None or k in seen: continue
+    seen.add(k); top['all'].append([k, pos[str(allid[j])][1], str(allid[j]), int(n[j]), 1 if up[j] >= dn[j] else -1])
+    if len(top['all']) == 20: break
+print('many tissues', [f"{G[x[0]][0]} {x[3]}{'+' if x[4] > 0 else '-'}" for x in top['all']]); json.dump(top, open(f'{D}/am/top.json', 'w'), separators=(',', ':'))
+np.savez(OUT, ids=allid, L=L, S=S, T=Tt, Q=Q); json.dump(info, open(OUT.replace('.npz', '.json'), 'w'), indent=1)
+for n in NAMES: print(n, info[n])

@@ -1,0 +1,52 @@
+# -> dist/mut/{c}.json: {"d":[condition names], "g":{gene index within the chromosome: [fixed records, indel alleles, [shown, larger, uncertain, conflicting, benign]]}}
+import pickle,json,collections,re,os,sys
+OUT=pickle.load(open('/home/claude/gse/mut/out.pkl','rb')); V,CNT=pickle.load(open('/home/claude/gse/mut/v.pkl','rb')); G=json.load(open('/home/claude/gse/dist/genes.json'))
+first={}; [first.setdefault(g[2],i) for i,g in enumerate(G)]; A64='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
+def b64(x,n): 
+    assert 0<=x<64**n,(x,n); return ''.join(A64[x>>(6*(n-1-i))&63] for i in range(n))
+DIS=pickle.load(open('/home/claude/gse/mut/dis.pkl','rb')) # condition names per variant, by number of submissions (conditions.py)
+SKIP=re.compile(r'^(not provided|not specified|not applicable|see cases|inborn genetic diseases|genetic .*|fetal anomalies|abnormality of.*|cardiovascular phenotype|.*response.*|.*quantitative trait.*|intellectual disability)$',re.I); LOW=re.compile(r'(-| )related (disorder|condition)s?$|^Hereditary cancer-predisposing syndrome$',re.I)
+def named(i): # what it was most often reported for; a second name only when that is common too
+    L=[(LOW.search(n) is not None,-k,n) for n,k in DIS.get(i,[]) if not SKIP.match(n)]; L.sort(); return [x[2] for k,x in enumerate(L[:2]) if k==0 or (not x[0] and -x[1]*3>=-L[0][1])]
+def nice(s):
+    s=s.replace(',_',', ').replace('_',' ').strip(); 
+    if s.isupper() or sum(c.isupper() for c in s)>0.6*sum(c.isalpha() for c in s): s=s[0].upper()+s[1:].lower()
+    return s[0].upper()+s[1:]
+AVI={} # (chromosome, position, ref, alt) -> AlphaGenome Variant Impact, PHRED scale; from Ensembl VEP (see avi.md)
+AF=sys.argv[1] if len(sys.argv)>1 else '/home/claude/gse/avi/avi.pkl'
+if os.path.exists(AF): AVI=pickle.load(open(AF,'rb'))
+DST=sys.argv[2] if len(sys.argv)>2 else '/home/claude/gse/dist/mut'; hit=miss=0
+NM=pickle.load(open('/home/claude/gse/mut/names.pkl','rb')); other=0
+def kind(E,v): # 10: inside the drawn version it lies in an intron or an untranslated part, but ClinVar names it as coding or as a splice signal of another version
+    global other; n=NM.get(v[4],'')
+    if E[0] not in(8,9): return E[0]
+    m=re.search(r':c\.[-*]?\d+(?:([+-])(\d+))?',n); k='(p.' in n or bool(E[0]==8 and m and (m[2] is None or int(m[2])<=2)); other+=k; return 10 if k else E[0]
+by=collections.defaultdict(list); [by[gi].append((E,v)) for gi,E,v in OUT]; os.makedirs(DST,exist_ok=True); tot=0; F=collections.defaultdict(dict); D=collections.defaultdict(dict); ND=collections.Counter()
+NEW={'GBA':'GBA1'} # panel symbols that ClinVar lists under a newer name: take the counts from the name its variants carry
+ST={}; far=0
+for gi,L in by.items():
+    c=G[gi][2]
+    if c not in ST: ST[c]=json.load(open(f'/home/claude/gse/dist/struct/{c}.json'))
+    r=ST[c][gi-first[c]]
+    if not r: far+=len(L); continue
+    lo,hi=min(e[0] for e in r[1])-1000,max(e[1] for e in r[1])+1000; n0=len(L); L=[x for x in L if lo<=x[0][2]<=hi]; far+=n0-len(L)
+    if not L: continue
+    dd=D[c]; idx=lambda x: dd.setdefault(x,len(dd)+1)
+    base=lo; rec=[]; ind=[]; seen=set(); av=[]
+    for E,v in sorted(L,key=lambda q:(q[0][2],q[1][4])):
+        ty,_,q,rr,aa=E; ty=kind(E,v); key=(q,rr,aa)
+        if key in seen: continue
+        seen.add(key); ds=named(v[4]); ids=[idx(nice(x)) for x in ds]+[0,0]
+        ND[len(ds)]+=1; snv=len(rr)==1 and len(aa)==1; m=ty<<8|v[5]<<7|(v[6]-1)<<5|(snv<<4)|(('ACGT'.index(rr)<<2|'ACGT'.index(aa)) if snv else 0)
+        rec.append(b64(q-base,4)+b64(m,2)+b64(v[4],4)+b64(ids[0],2)+b64(ids[1],2)); 
+        if not snv: ind.append(f'{len(rr)}{aa}')
+        else:
+            x=AVI.get((v[0],q,rr,aa)); hit+=x is not None; miss+=x is None; av.append('AA' if x is None else b64(min(4095,round(max(0,x)*50)+1),2))
+    sy=G[gi][0]; k=CNT.get(sy) or CNT.get(collections.Counter(x for _,v in L for x in v[7]).most_common(1)[0][0]) or [0]*5
+    F[c][str(gi-first[c])]=[''.join(rec),','.join(ind),[len(rec),k[1],k[2],k[3],k[4]]]+([''.join(av)] if AVI else []); tot+=len(rec)
+size=0
+for c in F:
+    n=len(D[c]); assert n<4096,(c,n); p=f'{DST}/{c}.json'; json.dump(dict(d=['']+list(D[c]),g=F[c]),open(p,'w'),separators=(',',':'),ensure_ascii=False); size+=os.path.getsize(p)
+print('coding in another version',other); print('left out: beyond 1 kb of the gene, or no exon layout',far); print('AVI found',hit,'missing',miss); print('files',len(F),'genes',sum(len(x) for x in F.values()),'variants',tot,'MB',size/1e6,'conditions max',max(len(x) for x in D.values()),'names per variant',ND)
+by={g:by[g] for g in by if str(g-first[G[g][2]]) in F[G[g][2]]}; top=sorted(by,key=lambda g:-len(by[g]))[:14]; json.dump(dict(n={str(first[c]+int(k)):x[2][0] for c in F for k,x in F[c].items()}),open(f'{DST}/top.json','w'),separators=(',',':')); print([(G[g][0],len(by[g])) for g in top]); 
+hbb=[g for g in by if G[g][0]=='HBB'][0]; print(G[hbb][2],F[G[hbb][2]][str(hbb-first[G[hbb][2]])][2], [x for x in list(D[G[hbb][2]])[:3]])

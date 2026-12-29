@@ -1,0 +1,16 @@
+"""Every predicted bend of the genome -> ab/{chr}_{k}.json (format in allbend/shard.py.txt; here from bends.c, whole chromosomes, so the files no longer depend on the gene list).
+usage: shard.py <bends program> <hg38.bin> <hg38.json> <out folder>"""
+import sys, json, os, subprocess, numpy as np, concurrent.futures as cf
+EXE, BIN, IDX, OUT = sys.argv[1:5]; OFF = json.load(open(IDX)); CH = [*map(str, range(1, 23)), 'X', 'Y', 'MT']; W = 32_000_000; os.makedirs(OUT, exist_ok=True)
+B64 = np.frombuffer(b'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/', np.uint8)
+def one(c):
+    o, n = OFF[CH[c]]; raw = subprocess.run([EXE, BIN, str(o), str(n)], capture_output=True, check=True).stdout
+    S = np.frombuffer(raw, np.dtype([('p', '<u4'), ('d', 'u1'), ('a', 'u1')])); P = S['p'].astype(np.int64); D = S['d'].astype(np.int64); A = S['a'].astype(np.int64); out = []
+    assert (np.diff(P) > 0).all()
+    for k in range(n // W + 1):
+        m = (P >= k * W) & (P < (k + 1) * W); p = P[m]; gap = np.diff(p, prepend=k * W); skip = gap // 4095; val = ((gap - skip * 4095) << 12) | (np.minimum(62, D[m]) << 6) | (((A[m] + 2) >> 2) & 63)
+        ix = np.cumsum(skip) + np.arange(len(p)); q = np.full(int(skip.sum()) + len(p), 0xFFFFFF, np.int64); q[ix] = val
+        t = np.stack([B64[(q >> 18) & 63], B64[(q >> 12) & 63], B64[(q >> 6) & 63], B64[q & 63]], 1).tobytes().decode(); f = f'{OUT}/{c}_{k}.json'; open(f, 'w').write('{"d":"' + t + '"}\n'); out.append(os.path.getsize(f))
+    return c, len(P), out
+with cf.ThreadPoolExecutor(2) as X: R = list(X.map(one, range(25)))
+print('sites', sum(r[1] for r in R), 'files', sum(len(r[2]) for r in R), 'MB', round(sum(sum(r[2]) for r in R) / 1e6, 1), 'largest KB', max(max(r[2]) for r in R) // 1000)

@@ -1,0 +1,166 @@
+{
+"AK4P1": [
+"AK4",
+"Frees YAP1 from miR-375 in pancreatic cancer cells."
+],
+"AKR1B10P1": [
+"AKR1B10",
+"Stabilises SOX4 in liver cancer cells."
+],
+"ANXA2P1": [
+"ANXA2",
+"Raises its parent gene ANXA2 by taking up miR-376a-3p, in liver cancer cells."
+],
+"ANXA2P2": [
+"ANXA2",
+"Acts through miR-9 and LDHA on sugar use in glioblastoma cells."
+],
+"ANXA2P3": [
+"ANXA2",
+"Overexpressed, it lowers cell death and halts the cell cycle in G2, in a study of biliary atresia."
+],
+"CTNNA1P1": [
+"CTNNA1",
+"Competes with its parent gene CTNNA1 for miR-141, in colorectal cancer."
+],
+"DUSP5P1": [
+"DUSP5",
+"Switches on MAPK signalling in gastric cancer cells."
+],
+"FAM207BP": [
+"SLX9",
+"Its RNA promotes growth and migration of lung cancer cells."
+],
+"FLT1P1": [
+"FLT1",
+"Together with the protein DKC1 it holds back trophoblast growth by acting on FLT1, studied in pre-eclampsia."
+],
+"FTH1P3": [
+"FTH1",
+"Acts through miR-224-5p and TPD52 on glioma cell growth."
+],
+"HK2P1": [
+"HK2",
+"Low levels hold back glycolysis and the preparation of the womb lining, studied in pre-eclampsia."
+],
+"HMGA1P6": [
+"HMGA1",
+"Raises its parent gene HMGA1 by competing for the same microRNAs, in thyroid and ovarian tumours."
+],
+"HNRNPKP2": [
+"HNRNPK",
+"Lowers CXCR4 in gastric cancer cells."
+],
+"HSPB1P1": [
+"HSPB1",
+"Takes up miR-296-5p and so raises HMGA1, in kidney cancer cells."
+],
+"INTS6P1": [
+"INTS6",
+"Raises its parent gene INTS6 by competing for miR-17-5p, in liver cancer cells."
+],
+"KRT19P3": [
+"KRT19",
+"Acts through COPS7A on the NF-κB pathway in gastric cancer."
+],
+"LGMNP1": [
+"LGMN",
+"Raises the resistance of glioma cells to radiotherapy."
+],
+"MAPK6P4": [
+"MAPK6",
+"Encodes a small peptide that promotes vessel-like structures in glioblastoma."
+],
+"MSNP1": [
+"MSN",
+"Its antisense transcript, MSNP1AS, regulates the protein moesin and nerve cell structure, studied in autism."
+],
+"MYLKP1": [
+"MYLK",
+"Its RNA promotes cell proliferation; it is strongly expressed in cancer cells, where its parent gene MYLK is low."
+],
+"OLA1P2": [
+"OLA1",
+"Part of the FOXD3 and STAT3 response to aspirin in cancer cells."
+],
+"PEBP1P3": [
+"PEBP1",
+"An antisense transcript that regulates CD45 (PTPRC): its RNA, DNA methylation and histone marks."
+],
+"PHB1P1": [
+"PHB1",
+"Raises its parent gene PHB1 in oesophageal cancer cells."
+],
+"POU5F1P4": [
+"POU5F1",
+"Shields the RNA of its parent gene POU5F1 (OCT4) from miR-145."
+],
+"POU5F1P5": [
+"POU5F1",
+"Shields the RNA of its parent gene POU5F1 (OCT4) from microRNAs, in endometrial cancer cells."
+],
+"PPP1R26P1": [
+"PPP1R26",
+"Sits inside RB1 and lowers the output of the copy of RB1 inherited from the father."
+],
+"PTTG3P": [
+"PTTG1",
+"Promotes growth and invasion of stomach and liver cancer cells."
+],
+"RACGAP1P1": [
+"RACGAP1",
+"Raises its parent gene RACGAP1 by taking up miR-15-5p, in liver cancer cells."
+],
+"RNA5SP141": [
+"",
+"Its RNA binds the virus sensor RIG-I during herpes simplex virus infection."
+],
+"RPS10P7": [
+"RPS10",
+"Its RNA (lnc-MCEI) takes up miR-6759-5p and so regulates IGF2, in oesophageal cancer cells."
+],
+"RSU1P2": [
+"RSU1",
+"Takes up let-7a and so raises IGF1R, N-myc and EPHA4."
+],
+"SNAI1P1": [
+"SNAI1",
+"Lowers CLDN7 in breast cancer cells."
+],
+"SNRPFP1": [
+"SNRPF",
+"Takes up miR-126-5p in liver cancer cells."
+],
+"SZRD1P1": [
+"SZRD1",
+"Activates MDM2 through E2F1 in cervical cancer cells."
+],
+"TMPOP2": [
+"TMPO",
+"Acts on the JNK and STAT3 pathway in pancreatic cancer cells."
+],
+"TUSC2P1": [
+"TUSC2",
+"Regulates its parent gene TUSC2 by taking up shared microRNAs, in oesophageal cancer."
+],
+"UBDP1": [
+"UBD",
+"Together with UBD it competes for miR-6072, in glioma."
+],
+"UBE2CP3": [
+"UBE2C",
+"Raises VEGFA and so blood vessel growth around liver cancer cells."
+],
+"UBE2MP1": [
+"UBE2M",
+"Acts through miR-145-5p and RGS3 in liver cancer cells."
+],
+"BRAFP1": [
+"BRAF",
+"Raises its parent gene BRAF by competing for the same microRNAs, studied in lymphoma."
+],
+"KRASP1": [
+"KRAS",
+"Studied alongside PTENP1 as a pseudogene whose RNA can influence its parent gene, KRAS."
+]
+}

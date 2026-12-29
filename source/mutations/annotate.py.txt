@@ -1,0 +1,125 @@
+# What each variant does, worked out from GRCh38 letters and the app's own exon layouts (struct/), then checked against ClinVar's names.
+import pickle,json,mmap,collections,re,gzip,sys
+D='/home/claude/gse/dist/'; V,CNT=pickle.load(open('/home/claude/gse/mut/v.pkl','rb')); OFF=json.load(open('/home/claude/gse/mut/hg38.json')); fh=open('/home/claude/gse/mut/hg38.bin','rb'); MM=mmap.mmap(fh.fileno(),0,access=mmap.ACCESS_READ)
+def seq(c,a,b): o=OFF[c][0]; return MM[o+a-1:o+b].decode()
+RC=str.maketrans('ACGTN','TGCAN'); rc=lambda s:s.translate(RC)[::-1]
+B='TCAG'; AA='FFLLSSSSYY**CC*WLLLLPPPPHHQQRRRRIIIMTTTTNNKKSSRRVVVVAAAADDEEGGGG'; COD={a+b+c:AA[16*i+4*j+k] for i,a in enumerate(B) for j,b in enumerate(B) for k,c in enumerate(B)}; MIT=dict(COD,TGA='W',ATA='M',AGA='*',AGG='*')
+G=json.load(open(D+'genes.json')); CH=[str(i) for i in range(1,23)]+['X','Y','MT']; first={}; sym={}
+for i,g in enumerate(G): first.setdefault(g[2],i); sym.setdefault((CH[g[2]],g[0]),i)
+ST={}
+def st(gi):
+    c=G[gi][2]
+    if c not in ST: ST[c]=json.load(open(D+f'struct/{c}.json'))
+    r=ST[c][gi-first[c]]; return r
+TR={}
+def tr(gi):
+    if gi in TR: return TR[gi]
+    r=st(gi)
+    if not r: TR[gi]=None; return None
+    c=CH[G[gi][2]]; plus=r[0]==1; ex=r[1]; cds=r[2] if len(r)>2 else None; m=[]; off=[]; n=0
+    for a,b in ex: s=seq(c,a,b); m.append(s if plus else rc(s)); off.append(n); n+=b-a+1
+    mat=''.join(m); cs=ce=-1
+    if cds:
+        def o(p):
+            for k,(a,b) in enumerate(ex):
+                if a<=p<=b: return off[k]+(p-a if plus else b-p)
+        cs,ce=(o(cds[0]),o(cds[1])) if plus else (o(cds[1]),o(cds[0])); ce+=1
+    T=COD if c!='MT' else MIT; prot=''.join(T.get(mat[i:i+3],'X') for i in range(cs,ce-2,3)) if cds else ''
+    TR[gi]=dict(c=c,plus=plus,ex=ex,off=off,mat=mat,cs=cs,ce=ce,prot=prot,T=T,lo=min(e[0] for e in ex),hi=max(e[1] for e in ex)); return TR[gi]
+def trim(p,r,a):
+    while r and a and r[-1]==a[-1]: r=r[:-1]; a=a[:-1]
+    while r and a and r[0]==a[0]: r=r[1:]; a=a[1:]; p+=1
+    return p,r,a
+MIS,NON,FS,SPL,INF,SLO,STL,SIL,INT,OTH=range(10)
+def places(c,p,r,a): # equivalent positions of a pure insertion or deletion
+    out=[(p,r,a)]
+    if r and a: return out
+    q,rr,aa=p,r,a
+    for _ in range(80):
+        nx=seq(c,q+len(rr),q+len(rr)); s=rr or aa
+        if nx!=s[0]: break
+        s=s[1:]+nx; q+=1; rr,aa=(s,'') if rr else ('',s); out.append((q,rr,aa))
+    return out
+def effect(gi,p,r,a):
+    t=tr(gi)
+    if not t: return OTH,None,p,r,a
+    P=places(t['c'],p,r,a); P=P[::-1] if t['plus'] else P; ex=t['ex']; ne=len(ex); best=None
+    for q,rr,aa in P: # 3′-most first, as HGVS wants; an equivalent placement wholly inside an exon wins over one in an intron
+        for k,(x,y) in enumerate(ex):
+            if (rr and x<=q and q+len(rr)-1<=y) or (not rr and x<=q-1 and q<=y): best=(k,q,rr,aa); break
+        if best: break
+    if not best:
+        q,rr,aa=P[0]; e=q+max(1,len(rr))-1; 
+        for k,(x,y) in enumerate(ex):
+            for z0,z1,edge in ((y+1,y+2,k==(ne-1 if t['plus'] else 0)),(x-2,x-1,k==(0 if t['plus'] else ne-1))):
+                if edge: continue
+                if rr and any(u<=z1 and u+len(v)-1>=z0 for u,v,_ in P[:1]): return SPL,None,q,rr,aa
+                if not rr and (q in (z0,z1,z1+1) if z0==x-2 else q in (z0,z1)): 
+                    return SPL,None,q,rr,aa
+        for k,(x,y) in enumerate(ex): # reaches from intron into exon
+            if q<=y and e>=x and rr: return SPL,None,q,rr,aa
+        return (INT if t['lo']<=q<=t['hi'] else OTH),None,q,rr,aa
+    k,q,rr,aa=best; x,y=ex[k]; o=t['off'][k]+(q-x if t['plus'] else y-(q+len(rr)-1)); al=aa if t['plus'] else rc(aa)
+    if not rr and not t['plus']: o=t['off'][k]+(y-q+1)
+    cs,ce=t['cs'],t['ce']
+    if cs<0 or o>=ce or o+len(rr)<=cs and not (not rr and o==cs and False): return OTH,None,q,rr,aa
+    if o<cs or o+len(rr)>ce: return (SLO if o<cs else STL),None,q,rr,aa
+    mat,T,prot=t['mat'],t['T'],t['prot']; k0=(o-cs)//3; n=len(prot); new=mat[cs+3*k0:o]+al+mat[o+len(rr):]; old=prot[k0:]
+    if k0<1 and new[:3]!='ATG' and mat[cs:cs+3]=='ATG': return SLO,'M1',q,rr,aa
+    d=len(al)-len(rr); np=[]; stop=False
+    for i in range(0,len(new)-2,3):
+        z=T.get(new[i:i+3],'X'); np.append(z)
+        if z=='*' and not (d==0 and k0+i//3<n-1 and prot[k0+i//3]=='*'): stop=True; break
+        if d%3==0 and i>=len(al)+6 and k0*3+i-d<ce-cs: # back in register: the rest is unchanged
+            np=''.join(np); break
+    np=''.join(np)
+    j=0
+    while j<len(np) and j<len(old) and np[j]==old[j] and np[j]!='*': j+=1
+    if d%3: 
+        if j<len(np) and np[j]=='*': return NON,(old[j:j+1],k0+j+1,'*',0),q,rr,aa
+        return FS,(old[j:j+1],k0+j+1,np[j:j+1],len(np)-j if stop else 0),q,rr,aa
+    if d==0 and np==old[:len(np)] : return SIL,(old[0],k0+1,'=',0),q,rr,aa
+    if d==0 and len(rr)==1:
+        x0,x1=old[0],np[0]
+        if x0==x1: return SIL,(x0,k0+1,'=',0),q,rr,aa
+        if x0=='*' and k0==n-1: return STL,(x0,k0+1,x1,0),q,rr,aa
+        return (NON if x1=='*' else MIS),(x0,k0+1,x1,0),q,rr,aa
+    if stop and k0+len(np)<n: return NON,(old[j:j+1],k0+j+1,'*',0),q,rr,aa
+    if d==0 and len(rr)<=3 and sum(1 for u,v in zip(np,old) if u!=v)==1: return MIS,(old[j],k0+j+1,np[j],0),q,rr,aa
+    return INF,(old[j:j+1],k0+j+1,np[j:j+1],0),q,rr,aa
+OUT=[]; nog=collections.Counter(); ren=collections.Counter()
+N={}
+for l in gzip.open('/home/claude/gse/mut/raw/vs.txt.gz','rt'):
+    p=l.split('\t')
+    if len(p)>30 and p[16]=='GRCh38' and p[30].isdigit(): N[int(p[30])]=p[2]
+import bisect; PC=collections.defaultdict(list)
+for i,x in enumerate(G):
+    if x[6]=='pc': PC[CH[x[2]]].append((x[3],x[4],i))
+for v in V:
+    c,p,ref,alt,vid,lp,stars,g,dn,mc,sig,ori=v; p1,r,a=trim(p,ref,alt); C=[sym[(c,x)] for x in g if (c,x) in sym]
+    if not C: # an older or newer symbol: the protein-coding gene whose exons it falls in
+        C=[i for a0,b0,i in PC[c] if a0<=p1<=b0 and effect(i,p1,r,a)[0] not in (INT,OTH)]
+        if not C: nog[g[0] if g else '-']+=1; continue
+        ren[(g[0] if g else '-',G[C[0]][0])]+=1
+    named=re.search(r'\(([^()]+)\):',N.get(vid,'')); named=named[1] if named else None
+    best=None
+    for gi in C:
+        E=effect(gi,p1,r,a); t=tr(gi); sc=(0 if E[0]<=STL or E[0]==SIL else 2 if E[0]==INT else 3)+(0 if t and t['cs']>=0 else 0.5)-(0.7 if G[gi][0]==named else 0)
+        if best is None or sc<best[0]: best=(sc,gi,E)
+    OUT.append((best[1],best[2],v))
+print('renamed',len(ren),ren.most_common(14)); print('placed',len(OUT),'no panel gene',sum(nog.values()),nog.most_common(12)); T='missense nonsense frameshift splice inframe startlost stoplost silent intron other'.split(); print({T[k]:n for k,n in sorted(collections.Counter(o[1][0] for o in OUT).items())})
+pickle.dump(OUT,open('/home/claude/gse/mut/out.pkl','wb'))
+# against ClinVar's molecular consequence and protein names
+M={MIS:'missense',NON:'nonsense',FS:'frameshift',SPL:'splice_',INF:'inframe',SIL:'synonymous',SLO:'initi',STL:'stop_lost'}; ag=collections.Counter()
+for gi,E,v in OUT: ag[(T[E[0]],M.get(E[0],'~') in v[9] if E[0] in M else None)]+=1
+print(ag)
+A3={'Ala':'A','Arg':'R','Asn':'N','Asp':'D','Cys':'C','Gln':'Q','Glu':'E','Gly':'G','His':'H','Ile':'I','Leu':'L','Lys':'K','Met':'M','Phe':'F','Pro':'P','Ser':'S','Thr':'T','Trp':'W','Tyr':'Y','Val':'V','Ter':'*','Sec':'*'}
+res=collections.Counter(); ex=collections.defaultdict(list); badg=collections.Counter()
+for gi,E,v in OUT:
+    if E[0] not in (MIS,NON,FS) or not E[1]: continue
+    nm=N.get(v[4],''); m=re.search(r'\(p\.([A-Z][a-z]{2})(\d+)([A-Z][a-z]{2}|=)?(fs)?',nm)
+    if not m: res[(T[E[0]],'no name')]+=1; continue
+    w=(A3.get(m[1]),int(m[2]),A3.get(m[3]) if m[3] else None); h=E[1]; ok=h[0]==w[0] and h[1]==w[1] and (E[0]==FS or h[2]==w[2]); res[(T[E[0]],'same' if ok else 'same change, other numbering' if h[0]==w[0] and h[2]==w[2] else 'differs')]+=1
+    if not ok: badg[G[gi][0]]+=1; ex[T[E[0]]].append((G[gi][0],h,nm[:80],v[1:4]))
+print(res); print(badg.most_common(25)); [print(k,x[:6]) for k,x in ex.items()]
+pickle.dump({v[4]:N.get(v[4],'') for _,_,v in OUT},open('/home/claude/gse/mut/names.pkl','wb'))

@@ -1,0 +1,164 @@
+# Stem cell to tissue layer: methylation states for am/{c}.json and stem.json (RNA + older-array CpGs).
+# usage: python3 -I build.py RAW_DIR APP_DIST AM37_DIR POS_JSON OUT_DIR
+#   RAW_DIR   GEO files (ftp.ncbi.nlm.nih.gov/geo/series/...): GSE31848, GSE63409, GSE30653, GSE30652 as <id>.gz (series matrix),
+#             nonnorm.gz (GSE30652_non_normalized.txt.gz), corces.gz (GSE74246_RNAseq_All_Counts.txt.gz), GPL6947.annot.gz,
+#             gene_info.gz (gene/DATA/GENE_INFO/Mammalia/Homo_sapiens.gene_info.gz), g37.gff3.gz (NCBI annotation release 105, GRCh37.p13 top level)
+#   AM37_DIR  the ageing files as made by source/ageing/pack.py.txt (37 characters per CpG); 12 characters per CpG are added here
+#   POS_JSON  array probe -> [chromosome, hg38 position, strand]
+import sys, os, re, io, gzip, json, collections, warnings
+import numpy as np, pandas as pd
+warnings.filterwarnings('ignore')
+RAW, DIST, AM, POSF, OUT = sys.argv[1:6]
+R = lambda f: os.path.join(RAW, f)
+A64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'; VI = {c: i for i, c in enumerate(A64)}
+
+def head(p):
+    H = collections.OrderedDict()
+    with gzip.open(p, 'rt', errors='replace') as f:
+        for l in f:
+            if l.startswith('!series_matrix_table_begin'): break
+            if l.startswith('!'):
+                k, *v = l.rstrip('\n').split('\t'); H.setdefault(k, []).append([x.strip('"') for x in v])
+    return H
+def samples(H):
+    out = []
+    for i, g in enumerate(H['!Sample_geo_accession'][0]):
+        d = {'gsm': g}
+        for r in H['!Sample_characteristics_ch1']:
+            if i < len(r) and ':' in r[i]:
+                k, v = r[i].split(':', 1); d[k.strip()] = v.strip()
+        out.append(d)
+    return out
+def matrix(p):
+    with gzip.open(p, 'rt', errors='replace') as f:
+        n = 0
+        for l in f:
+            n += 1
+            if l.startswith('!series_matrix_table_begin'): break
+    return pd.read_csv(p, sep='\t', skiprows=n, index_col=0, comment='!', low_memory=False)
+def means(M, g, keys): return pd.DataFrame({k: M[[s for s in M.columns if g.get(s) == k]].mean(axis=1) for k in keys})
+
+# ── which sample is what ──
+def kind(d):
+    ct, cl = d.get('cell type') or '', d.get('cell line') or ''
+    if ct == 'embryonic stem cell, undifferentiated': return 'ESC'
+    if ct == 'induced pluripotent stem cell, undifferentiated': return 'iPSC'
+    if re.search(r', differentiated;(Neural|Oligo)', ct): return 'NPC'       # not "differentiated" alone: that also matches "undifferentiated"
+    if ct == 'Somatic.Tissue': return d.get('fetal vs adult tissue')
+    if ct == 'Somatic.Primary':
+        if 'MSC' in cl and 'SMC' not in cl: return 'MSC'
+        if 'NSC' in cl: return 'NSC'
+        if re.match('HANSE|SM2|SM3', cl): return None                          # origin not stated
+        return 'Primary'
+    return None                                                                # parthenogenetic lines, day-3 cells, moles
+g450 = {d['gsm']: kind(d) for d in samples(head(R('GSE31848.gz')))}
+g27 = {d['gsm']: kind(d) for d in samples(head(R('GSE30653.gz')))}
+gEx = {d['gsm']: kind(d) for d in samples(head(R('GSE30652.gz')))}
+gBl = {d['gsm']: 'BM.' + d['phenotype'].split(' ')[0] for d in samples(head(R('GSE63409.gz'))) if 'normal' in d.get('subject status', '')}
+
+# ── methylation ──
+P6 = ['ESC', 'iPSC', 'NPC', 'Fetal', 'Adult', 'Primary']; B6 = ['BM.HSC', 'BM.MPP', 'BM.L-MPP', 'BM.CMP', 'BM.GMP', 'BM.MEP']
+m4 = means(matrix(R('GSE31848.gz')).astype('float32'), g450, P6); bl = means(matrix(R('GSE63409.gz')).astype('float32'), gBl, B6)
+m2 = means(matrix(R('GSE30653.gz')).astype('float32'), g27, ['ESC', 'iPSC', 'MSC', 'NSC', 'Fetal', 'Adult', 'Primary'])
+O12 = ['ESC', 'iPSC', 'NPC'] + B6 + ['Fetal', 'Adult', 'Primary']
+bl = bl[bl.index.isin(m4.index)]; full = m4.reindex(bl.index).join(bl)[O12]; full = full[full.index.str.startswith('cg')]
+# older array: remove each CpG's own offset, learnt from the five cell types measured on both arrays
+SH = ['ESC', 'iPSC', 'Fetal', 'Adult', 'Primary']; cm = [p for p in m2.index if p in m4.index and p.startswith('cg')]
+D = m4.loc[cm, SH] - m2.loc[cm, SH]
+for k in SH:
+    e = ((m2.loc[cm, k] + D[[x for x in SH if x != k]].mean(axis=1)).clip(0, 1) - m4.loc[cm, k]).dropna(); print(f'held-out {k}: error {(m2.loc[cm, k] - m4.loc[cm, k]).abs().mean():.3f} -> {e.abs().mean():.3f}')
+m27 = pd.DataFrame({k: (m2.loc[cm, k] + D.mean(axis=1)).clip(0, 1) for k in ['MSC', 'NSC']}).dropna()
+os.makedirs(OUT + '/am', exist_ok=True); arr = full.to_numpy(); nix = {int(p[2:]): i for i, p in enumerate(full.index)}; shown = set(); have = 0
+for c in range(22):
+    o = json.load(open(f'{AM}/{c}.json')); d = o['d']; assert len(d) == o['n'] * 37; w = []
+    for i in range(o['n']):
+        r = d[i * 37:i * 37 + 37]; k = 0
+        for ch in r[5:10]: k = k * 64 + VI[ch]
+        shown.add(k); j = nix.get(k)
+        if j is None: w.append(r + '/' * 12); continue
+        have += 1; w.append(r + ''.join('/' if not np.isfinite(x) else A64[min(62, max(0, int(round(float(x) * 62))))] for x in arr[j]))
+    json.dump({'n': o['n'], 'd': ''.join(w)}, open(f'{OUT}/am/{c}.json', 'w'), separators=(',', ':'))
+print('CpGs', len(shown), 'with states', have)
+
+# ── gene names -> the app's genes ──
+G = json.load(open(DIST + '/genes.json')); ens = {}; sym = {}
+for i, r in enumerate(G): ens.setdefault(r[1].split('.')[0], i); sym.setdefault(r[0], []).append(i)
+sym = {k: v[0] for k, v in sym.items() if len(v) == 1}
+gi = pd.read_csv(R('gene_info.gz'), sep='\t', dtype=str, usecols=['GeneID', 'Symbol', 'Synonyms', 'dbXrefs']); gi['ens'] = gi.dbXrefs.str.extract(r'Ensembl:(ENSG\d+)')
+e2a = {}
+for a, s, e in zip(gi.GeneID, gi.Symbol, gi.ens):
+    if isinstance(e, str) and e in ens: e2a[a] = ens[e]
+    elif s in sym: e2a[a] = sym[s]
+cur = dict(zip(gi.Symbol, gi.GeneID)); syn = collections.defaultdict(set)
+for a, s in zip(gi.GeneID, gi.Synonyms):
+    for x in s.split('|'):
+        if x != '-': syn[x].add(a)
+s2e = {}; txg = {}; txl = collections.Counter()      # symbols and transcript lengths of the time
+with gzip.open(R('g37.gff3.gz'), 'rt') as f:
+    for l in f:
+        x = l.rstrip('\n').split('\t')
+        if l[0] == '#' or len(x) < 9: continue
+        m = re.search(r'GeneID:(\d+)', x[8])
+        if x[2] == 'gene':
+            n = re.search(r'Name=([^;]+)', x[8])
+            if m and n: s2e[n[1]] = m[1]
+        elif x[2] == 'exon':
+            t = re.search(r'transcript_id=([^;]+)', x[8])
+            if m and t and t[1][:2] in ('NM', 'NR'): txg[t[1]] = m[1]; txl[(t[1], x[0])] += int(x[4]) - int(x[3]) + 1
+L = collections.defaultdict(list)
+for (t, _), n in txl.items(): L[txg[t]].append(n)
+glen = {k: float(np.median(v)) for k, v in L.items()}
+
+# ── RNA, array (authors' normalised signal; detection p-values from the raw file) ──
+ex = matrix(R('GSE30652.gz')); HE = head(R('GSE30652.gz')); dsc = dict(zip(HE['!Sample_geo_accession'][0], HE['!Sample_description'][0]))
+t = gzip.open(R('GPL6947.annot.gz'), 'rt').read(); t = t[t.index('!platform_table_begin') + 21:t.index('!platform_table_end')].strip('\n')
+an = pd.read_csv(io.StringIO(t), sep='\t', dtype=str); an = an[an['Gene ID'].notna() & ~an['Gene ID'].fillna('').str.contains('///')]
+p2a = {p: e2a[e] for p, e in zip(an.ID, an['Gene ID']) if e in e2a}
+nn = pd.read_csv(R('nonnorm.gz'), sep='\t', index_col=0, low_memory=False); det = nn[[c for c in nn.columns if c.endswith('.Detection_Pval')]].astype(float); det.columns = [c[:-15] for c in det.columns]
+det = det.rename(columns={v: k for k, v in dsc.items()})[list(ex.columns)]
+gof = pd.Series({p: p2a[p] for p in nn.index if p in p2a}); lex = np.log2(ex); inm = [p for p in gof.index if p in lex.index]
+best = lex.loc[inm].mean(axis=1).groupby(gof[inm]).idxmax()                    # one probe per gene: the strongest on average
+A = lex.loc[best.values]; A.index = best.index; Dg = det.loc[best.values]; Dg.index = best.index
+AG = ['ESC', 'iPSC', 'MSC', 'NSC', 'Fetal', 'Adult', 'Primary']; Am = means(A, gEx, AG)
+Ad = pd.DataFrame({k: (Dg[[s for s in ex.columns if gEx.get(s) == k]] < 0.01).mean(axis=1) for k in AG})
+never = set(gof.unique()) - set(Am.index)                                      # measured, detected in no sample, dropped by the authors
+
+# ── RNA, blood sequencing (raw counts) ──
+cc = pd.read_csv(R('corces.gz'), sep='\t', index_col=0); hc = [c for c in cc.columns if 'SU' not in c]   # SU = leukaemia patients
+def entrez(s): return s2e.get(s) or cur.get(s) or (next(iter(syn[s])) if len(syn.get(s, ())) == 1 else None)
+ent = {s: entrez(s) for s in cc.index}; keep = [s for s in cc.index if ent[s] in e2a and ent[s] in glen]
+K = cc.loc[keep, hc]; ln = pd.Series({s: glen[ent[s]] for s in keep}); ga = pd.Series({s: e2a[ent[s]] for s in keep})
+rpk = K.div(ln / 1000, axis=0); T = (rpk / rpk.sum() * 1e6).groupby(ga).sum(); Cn = K.groupby(ga).sum()
+lg = np.log(T.where(T > 0)).dropna(); N = T / np.exp(lg.sub(lg.mean(axis=1), axis=0).median()); lR = np.log2(N + 0.1)
+BG = ['HSC', 'MPP', 'LMPP', 'CMP', 'GMP', 'MEP', 'CLP', 'Ery', 'Mono', 'Bcell', 'CD4Tcell', 'CD8Tcell', 'NKcell']; of = {b: [c for c in hc if c.split('-')[1] == b] for b in BG}
+Rm = pd.DataFrame({b: lR[of[b]].mean(axis=1) for b in BG}); Rd = pd.DataFrame({b: ((N[of[b]] >= 1) & (Cn[of[b]] >= 5)).mean(axis=1) for b in BG})
+mn = pd.DataFrame({b: lR[of[b]].min(axis=1) for b in BG}); mx = pd.DataFrame({b: lR[of[b]].max(axis=1) for b in BG})
+
+# ── pack ──
+EST = ['ESC', 'iPSC', 'MSC', 'NSC'] + BG + ['Fetal', 'Adult', 'Primary']; ARR = set(AG); OFF, STEP = -3.4, 0.0205
+pc = [i for i, r in enumerate(G) if r[7] == 'protein_coding' and i in Rm.index and i in Am.index]
+q = {k: [round(float(x), 2) for x in np.percentile((Am if k in ARR else Rm).loc[pc, k], range(101))] for k in EST}
+dA, dAd, dR, dRd, dmn, dmx = (x.to_dict('index') for x in (Am, Ad, Rm, Rd, mn, mx))
+enc = lambda v: A64[v >> 6] + A64[v & 63]
+def cell(i, k):
+    X, D_ = (dA, dAd) if k in ARR else (dR, dRd)
+    if i in X:
+        f = D_[i][k]; return (2 if f >= .5 else 1 if f >= .08 else 0) << 10 | min(1023, max(0, int(round((X[i][k] - OFF) / STEP))))
+    return 0 if k in ARR and i in never else 3 << 10
+def far(i, S):   # the cell furthest from the stem cell: at least 4-fold, no overlap between donors, detected in every donor of the higher one
+    if i not in dR: return 63
+    r, dd, a, b = dR[i], dRd[i], dmn[i], dmx[i]; d = {s: r[s] - r['HSC'] for s in S}; best, bd = None, 2.0
+    for s in S:
+        if abs(d[s]) < bd: continue
+        hi, lo = (s, 'HSC') if d[s] > 0 else ('HSC', s)
+        if dd[hi] >= .99 and a[hi] > b[lo]: best, bd = s, abs(d[s])
+    return EST.index(best) if best and max(S, key=lambda s: abs(d[s])) == best else 63
+genes = sorted(int(i) for i in set(Am.index) | set(Rm.index) | never if G[i][2] < 24); idx, rec, pv = [], [], 0
+for i in genes: rec.append(''.join(enc(cell(i, k)) for k in EST) + A64[far(i, BG[1:6])] + A64[far(i, BG[6:])]); idx.append(i - pv); pv = i
+def e5(n):
+    s = ''
+    for _ in range(5): s = A64[n & 63] + s; n >>= 6
+    return s
+mm = m27[[int(p[2:]) in shown for p in m27.index]]
+json.dump({'states': EST, 'q': q, 'off': OFF, 'step': STEP, 'g': idx, 'd': ''.join(rec), 'm': ''.join(e5(int(p[2:])) + A64[int(round(float(a) * 62))] + A64[int(round(float(b) * 62))] for p, a, b in zip(mm.index, mm.MSC, mm.NSC))}, open(OUT + '/stem.json', 'w'), separators=(',', ':'))
+print('genes', len(genes), 'rank universe', len(pc), 'older-array CpGs', len(mm))

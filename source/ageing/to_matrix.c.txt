@@ -1,0 +1,35 @@
+/* Three small converters: a methylation table to ids (16 bytes per CpG) + uint16 matrix (beta x 60000, 65535 = missing). Compile each part on its own.
+   Part 1: comma-separated table (GSE213478); for GSE40279 change the separator to a tab. Part 2: GEO series matrix. Part 3: GSE87571, pairs of beta and detection p. */
+// ── part 1 ──
+/* csv of beta values -> ids (16 bytes each) + uint16 matrix, beta*60000, 65535 = missing. usage: zcat table | tobin ncol out.ids out.u16 */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#define BUF (1<<24)
+static char *rb; static size_t rn=0,rp=0; static inline int gc(void){ if(rp==rn){ rn=fread(rb,1,BUF,stdin); rp=0; if(!rn) return -1; } return (unsigned char)rb[rp++]; }
+int main(int c,char**v){ rb=malloc(BUF); int N=atoi(v[1]); FILE*fi=fopen(v[2],"wb"),*fo=fopen(v[3],"wb"); unsigned short*o=malloc(2*(N+4)); int ch; long rows=0,bad=0,odd=0; while((ch=gc())!=-1&&ch!='\n');
+ for(;;){ char id[64]={0}; int p=0,j=0; while((ch=gc())!=-1&&ch!=','&&ch!='\n') if(ch!='"'&&ch!='\r'&&p<15) id[p++]=ch; if(ch==-1&&!p) break;
+  while(ch==','){ char t[48]; int q=0; while((ch=gc())!=-1&&ch!=','&&ch!='\n') if(q<47&&ch!='"'&&ch!='\r') t[q++]=ch; t[q]=0; unsigned short u=65535; if(q&&t[0]!='N'){ double x=strtod(t,0); if(x<0||x>1){ odd++; } else u=(unsigned short)(x*60000+0.5); } if(j<N) o[j]=u; j++; }
+  if(j!=N){ bad++; continue; } fwrite(id,1,16,fi); fwrite(o,2,N,fo); rows++; }
+ fprintf(stderr,"%ld rows %ld bad %ld odd\n",rows,bad,odd); return 0; }
+// ── part 2 ──
+/* csv of beta values -> ids (16 bytes each) + uint16 matrix, beta*60000, 65535 = missing. usage: zcat table | tobin ncol out.ids out.u16 */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#define BUF (1<<24)
+static char *rb; static size_t rn=0,rp=0; static inline int gc(void){ if(rp==rn){ rn=fread(rb,1,BUF,stdin); rp=0; if(!rn) return -1; } return (unsigned char)rb[rp++]; }
+int main(int c,char**v){ rb=malloc(BUF); int N=atoi(v[1]); FILE*fi=fopen(v[2],"wb"),*fo=fopen(v[3],"wb"); unsigned short*o=malloc(2*(N+4)); int ch; long rows=0,bad=0,odd=0; { char ln[16]; int on=0; while(!on){ int p=0; while((ch=gc())!=-1&&ch!='\n') if(p<15&&ch!='"') ln[p++]=ch; ln[p]=0; if(!strncmp(ln,"ID_REF",6)) on=1; if(ch==-1) return 1; } }
+ for(;;){ char id[64]={0}; int p=0,j=0; while((ch=gc())!=-1&&ch!='\t'&&ch!='\n') if(ch!='"'&&ch!='\r'&&p<15) id[p++]=ch; if((ch==-1&&!p)||id[0]=='!') break;
+  while(ch=='\t'){ char t[48]; int q=0; while((ch=gc())!=-1&&ch!='\t'&&ch!='\n') if(q<47&&ch!='"'&&ch!='\r') t[q++]=ch; t[q]=0; unsigned short u=65535; if(q&&t[0]!='N'){ double x=strtod(t,0); if(x<0||x>1){ odd++; } else u=(unsigned short)(x*60000+0.5); } if(j<N) o[j]=u; j++; }
+  if(j!=N){ bad++; continue; } fwrite(id,1,16,fi); fwrite(o,2,N,fo); rows++; }
+ fprintf(stderr,"%ld rows %ld bad %ld odd\n",rows,bad,odd); return 0; }
+// ── part 3 ──
+/* GSE87571 matrix (pairs beta, detection p) -> ids + uint16; p >= 0.01 = missing. usage: zcat m | tobinj names.out ids.out u16.out */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+static char L[1<<20];
+int main(int c,char**v){ FILE*fn=fopen(v[1],"w"),*fi=fopen(v[2],"wb"),*fo=fopen(v[3],"wb"); if(!fgets(L,sizeof L,stdin)) return 1; int n=0,k=0; static int keep[4000]; char*p=strtok(L,"\t\r\n"); while((p=strtok(NULL,"\t\r\n"))){ keep[k]=!strchr(p,'.'); if(keep[k]){ fprintf(fn,"%s\n",p); n++; } k++; } fclose(fn); unsigned short*o=malloc(2*n); long rows=0;
+ while(fgets(L,sizeof L,stdin)){ char*q=strchr(L,'\t'); if(!q) continue; *q++=0; char id[16]={0}; strncpy(id,L,15); int m=0; for(int j=0;j<k;j++){ char*e=q; if(keep[j]){ unsigned short u=65535; double y=strtod(q,&e); if(e!=q){ char*r=strchr(e,'\t'); double d=r&&r[1]!='N'?strtod(r+1,0):0; if(d<0.01&&y>=0&&y<=1) u=(unsigned short)(y*60000+.5); } o[m++]=u; } q=strchr(q,'\t'); if(!q){ for(;m<n;) o[m++]=65535; break; } q++; } fwrite(id,1,16,fi); fwrite(o,2,n,fo); rows++; }
+ fprintf(stderr,"%ld rows %d people\n",rows,n); return 0; }

@@ -1,0 +1,13 @@
+# which condition each kept variant was reported for: names on its pathogenic / likely pathogenic submissions, most often first -> dis.pkl {VariationID: [(name, submissions)...]}
+import pickle,gzip,collections,re
+V,_=pickle.load(open('/home/claude/gse/mut/v.pkl','rb')); keep={v[4] for v in V}; C=collections.defaultdict(collections.Counter)
+for l in gzip.open('/home/claude/gse/mut/raw/sub.txt.gz','rt',encoding='utf8'):
+    if l[0]=='#': continue
+    f=l.rstrip('\n').split('\t'); i=int(f[0])
+    if i not in keep or not f[1].lower().startswith(('pathogenic','likely pathogenic')): continue
+    for x in set(f[5].split(';')):
+        n=x.split(':',1)[1].strip() if ':' in x else ''
+        if n: C[i][n]+=1
+pickle.dump({i:c.most_common() for i,c in C.items()},open('/home/claude/gse/mut/dis.pkl','wb')); print(len(keep),len(C))
+for i in (14500,15333,7105,17662,12374,14662,1940,577): print(i,C[i].most_common(6))
+A=collections.Counter(); [A.update(c) for c in C.values()]; print(A.most_common(60))

@@ -1,0 +1,105 @@
+"""Gene list, exon structures and names from GENCODE v50 (27 Dec 2026). First step of every rebuild; all other data files count genes by their place in this list.
+usage: build_genes.py <gencode.v50.annotation.gtf.gz> <Homo_sapiens.gene_info.gz> <MANE summary.txt.gz> <lab_panel.json> <regulatory_pseudogenes.csv> <out folder>
+
+Which genes: all of GENCODE v50 on the reference chromosomes, without pseudogenes, TEC ("to be experimentally confirmed") and records marked "artifact". Of the snRNA and
+misc_RNA genes only those with an official (HGNC) name that is not a pseudogene name in NCBI gene_info. Plus 41 pseudogenes for which a paper shows the pseudogene itself
+regulating something and which have no lncRNA record of their own in v50 (regulatory_pseudogenes.csv, with the PubMed ID).
+Transcript shown: the one tagged Ensembl_canonical. The full file is needed: the basic one lacks the tag for 6,000 genes.
+lab_panel.json: the 35,131 genes of the app before this rebuild ([name, Ensembl ID, full name, old name]); they keep their names and are marked in field 13 (1 = lab panel, 2 = no HGNC name).
+Out: genes9.json (9 fields), extra.json ({old name, flags}), struct/{c}.json, tx2gene.json (transcript -> place in the list)"""
+import sys, gzip, json, re, csv, collections, os
+GTF, INFO, MANE, LAB, REG, OUT = sys.argv[1:7]
+CH = {f'chr{c}': i for i, c in enumerate([*map(str, range(1, 23)), 'X', 'Y', 'M'])}
+rx = re.compile(r'(\w+) "?([^";]+)"?;'); fi = lambda s, k: (m := re.search(k + r' "([^"]+)"', s)) and m[1]
+gene = {}; lof = set(); canon = {}; t2g = {}; ex = collections.defaultdict(list); cds = {}
+with gzip.open(GTF, 'rt') as f:
+    for l in f:
+        if l[0] == '#': continue
+        c = l.rstrip('\n').split('\t'); a = c[8]; gid = fi(a, 'gene_id').split('.')[0]
+        if c[2] == 'gene':
+            d = rx.findall(a); q = dict(d); gene[gid] = (CH[c[0]], int(c[3]), int(c[4]), 1 if c[6] == '+' else -1, q['gene_type'], q['gene_name'], q.get('hgnc_id', ''), {v for k, v in d if k == 'tag'})
+            continue
+        t = fi(a, 'transcript_id')
+        if c[2] == 'transcript':
+            t2g[t.split('.')[0]] = gid
+            if '"Ensembl_canonical"' in a: assert gid not in canon; canon[gid] = t; cur = t; lof |= {gid} if '"protein_coding_LoF"' in a else set()
+            continue
+        if canon.get(gid) != t: continue
+        if c[2] == 'exon': ex[gid].append((int(fi(a.replace('exon_number ', 'exon_number "').replace('; exon_id', '"; exon_id'), 'exon_number')), int(c[3]), int(c[4])))
+        elif c[2] in ('CDS', 'stop_codon'): x = cds.setdefault(gid, [int(c[3]), int(c[4])]); x[0] = min(x[0], int(c[3])); x[1] = max(x[1], int(c[4]))
+by_h, by_e, points = {}, collections.defaultdict(list), collections.defaultdict(set)
+for r in csv.DictReader(gzip.open(INFO, 'rt'), delimiter='\t', quoting=csv.QUOTE_NONE):
+    v = (r['Symbol_from_nomenclature_authority'], r['Full_name_from_nomenclature_authority'], r['description'], r['type_of_gene'])
+    for x in r['dbXrefs'].split('|'):
+        if x.startswith('HGNC:HGNC:'): by_h.setdefault(x[5:], v)
+        elif x.startswith('Ensembl:'): by_e[x[8:].split('.')[0]].append(v); points[r['Symbol']].add(x[8:].split('.')[0])
+info = lambda g: by_h.get(gene[g][6]) or (by_e[g][0] if len(by_e.get(g, ())) == 1 else None)
+mane = {r['Ensembl_Gene'].split('.')[0] for r in csv.DictReader(gzip.open(MANE, 'rt'), delimiter='\t')}
+lab = {r[1]: r for r in json.load(open(LAB))}; reg = {r['base']: r for r in csv.DictReader(open(REG))}
+def keep(g):
+    t = gene[g][4]
+    if g in reg: return True
+    if 'pseudogene' in t or t in ('TEC', 'artifact'): return False
+    if t in ('snRNA', 'misc_RNA'): v = info(g); return bool(gene[g][6]) and bool(v) and v[3] != 'pseudo'
+    return True
+def group(g):
+    t = gene[g][4]
+    if g in reg: return 'pse'
+    if t == 'protein_coding': return 'pc'
+    if t == 'lncRNA': return 'lnc'
+    if t == 'miRNA': return 'mir'
+    if re.match(r'(IG|TR)_._gene$', t): return 'igtr'
+    return 'sno'
+L = sorted((g for g in gene if keep(g)), key=lambda g: (gene[g][:3], g)); missing = [g for g in lab if g not in set(L)]; assert not missing, missing[:5]
+name = {}; full = {}; old = {}; changed = []
+for g in L:
+    c, a, b, s, t, gn, h, tags = gene[g]; v = info(g)
+    if g in lab:
+        name[g], full[g], old[g] = lab[g][0], lab[g][2], lab[g][3]
+        if v and v[0] not in ('-', name[g]) and h: changed.append((g, v[0]))   # official name given or changed since: taken over below
+    else:
+        name[g] = v[0] if h and v and v[0] != '-' else gn
+        full[g] = (v[1] if v[1] != '-' else '' if v[2] == 'uncharacterized ' + gn else v[2]) if v else ''
+        if not full[g]: full[g] = 'novel protein' if t == 'protein_coding' else 'novel transcript' if t == 'lncRNA' else ''
+        if name[g] != gn and not gn.startswith('ENSG'): old[g] = gn
+held = collections.Counter(name.values()); up = collections.Counter(b for _, b in changed); no = []
+for g, b in changed:
+    if held[b] or up[b] > 1: no.append((name[g], b)); continue
+    old[g] = old[g] or name[g]; name[g] = b; v = info(g); full[g] = v[1] if v[1] != '-' else full[g]
+print('lab genes given their official name:', len(changed) - len(no), '| name already taken, kept as it was:', no)
+who = collections.defaultdict(list); [who[name[g]].append(g) for g in L]; n = collections.Counter(); parY = set(); shared = set()
+for k, v in who.items():
+    if len(v) < 2: continue
+    v.sort(key=lambda g: (g not in mane, g not in points[k], g not in lab, not gene[g][6], 'readthrough_gene' in gene[g][7], gene[g][0] == 23, gene[g][1] - gene[g][2])); k0 = v[0]
+    for g in v[1:]:
+        old.pop(g, None)
+        if gene[g][0] == 23 and gene[k0][0] == 22 and k + '_PAR_Y' not in parY and (gene[g][2] <= 2781479 or gene[g][1] >= 56887903): parY.add(k + '_PAR_Y'); name[g] = k + '_PAR_Y'; full[g] = (full[g] + ' ' if full[g] else '') + '(copy on Y)'; n['copy on Y'] += 1
+        else:
+            name[g] = g; shared |= {k0} if gene[k0][4] != 'protein_coding' else set(); n['Ensembl ID instead'] += 1; n['of them in the lab panel'] += g in lab
+            if not full[g] or full[g].startswith('novel') or g in lab: full[g] = (f'{full[g]}, ' if full[g] else '') + f'shares its name with {k}' if gene[g][4] != 'snoRNA' else f'copy of the snoRNA {k}'
+print('second holders of a name:', dict(n)); assert len(set(name.values())) == len(L)
+taken = {name[g].upper() for g in L}
+for g in lab: # the lab's own tables use the lab's names
+    if lab[g][0].upper() not in taken: old[g] = lab[g][0]
+old = {g: o for g, o in old.items() if o and o.upper() not in taken}
+G = [[name[g], g, *gene[g][:3], gene[g][3], group(g), gene[g][4], full[g]] for g in L]; at = {g: i for i, g in enumerate(L)}
+os.makedirs(OUT + '/struct', exist_ok=True); per = collections.defaultdict(list); st = collections.Counter()
+for g in L:
+    e = [[a, b] for _, a, b in sorted(ex[g])]; assert e and min(x[0] for x in e) >= gene[g][1] and max(x[1] for x in e) <= gene[g][2], g
+    per[gene[g][0]].append([gene[g][3], e, cds.get(g, 0)]); st[group(g)] += 1; st[group(g) + ' with coding range'] += g in cds
+for c in range(25): json.dump(per[c], open(f'{OUT}/struct/{c}.json', 'w'), separators=(',', ':'))
+json.dump(G, open(OUT + '/genes9.json', 'w'), separators=(',', ':'), ensure_ascii=False)
+pse = collections.defaultdict(list)
+for g, v in gene.items():
+    if 'pseudogene' in v[4]: pse[(v[0], v[3])].append((v[1], v[2], v[5], g))
+src = {}
+for g in L:
+    c, a, b, s, t, gn, h, tags = gene[g]
+    if t != 'lncRNA' or 'overlaps_pseudogene' not in tags: continue
+    # bases of the RNA's own exons that lie in the pseudogene's exons; 'whole': at least half of the RNA
+    o = max(((sum(max(0, min(q, w) - max(p, r) + 1) for _, p, q in ex[g] for _, r, w in ex[h]), n) for x, y, n, h in pse[(c, s)] if x <= b and y >= a), default=(0, ''))
+    if o[0] and not o[1].startswith('ENSG'): src[at[g]] = o[1] if 2 * o[0] >= sum(q - p + 1 for _, p, q in ex[g]) else '~' + o[1]
+print('lncRNAs transcribed from a named pseudogene', sum(v[0] != '~' for v in src.values()), '| holding part of one', sum(v[0] == '~' for v in src.values()))
+json.dump({'shared': [at[g] for g in L if g in shared], 'lof': [at[g] for g in L if g in lof], 'noname': [at[g] for g in L if not gene[g][6]], 'src': src, 'old': {at[g]: o for g, o in old.items()}, 'lab': [at[g] for g in L if g in lab], 'pmid': {at[g]: r['pmid'] for g, r in reg.items()}, 'mane': [at[g] for g in L if g in mane]}, open(OUT + '/extra.json', 'w'), separators=(',', ':'))
+json.dump({t: at[g] for t, g in t2g.items() if g in at}, open(OUT + '/tx2gene.json', 'w'), separators=(',', ':')); json.dump({at[g]: t for g, t in canon.items() if g in at}, open(OUT + '/canon.json', 'w'))
+print(len(G), 'genes', dict(st))

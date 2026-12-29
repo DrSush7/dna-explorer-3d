@@ -1,0 +1,75 @@
+"""All bundled letters, cut from hg38 with the exons the app draws (27 Dec 2026). One script in place of build_dna.py, sequences/recut.py and intron/pack.py; same file formats.
+usage: letters.py <folder with genes.json, struct/, chrom.json, mut/top.json> <hg38.bin> <hg38.json> <number of intr files> <MB that intr/ may take; 0 = no limit>
+seq/{c}.json   {k: [length, 2-bit base64]}                     coding sequence, in reading direction
+dna/{p,t,u}{c}.json                                            1 kb promoter, 1 kb after the end, 5' + 3' UTR, in reading direction; runs of N listed
+intr/{f}.json  {k: [2-bit base64, bases, runs of N (0 = none), 1 or a list]}
+                                                               forward strand: exons of genes with no coding range, then introns in order: whole up to W = 600 bases, longer ones
+                                                               as the first 150 and last 250 (in reading direction), unless the record's last field says more: 1 = every intron is whole,
+                                                               a list = these introns are whole as well (0 = the lowest on the forward strand)
+Which introns are whole: a version of the artifact may hold 256 MB, and all introns of all genes need about 690 MB. So first every intron with a known
+disease mutation in its middle (mut/{c}.json); then, until the space given is used up, all introns of the genes with their own text (field 10)
+and ELOVL2 (in the tour), of the genes with a CpG in two or more epigenetic clocks (meth/{c}.json), of the TOP genes with the most
+known disease mutations (mut/top.json), and of the protein-coding genes with the least intron in all. Run it again when mut/ or the gene list has changed.
+hg38.bin: the flat genome (mutations/flat.py), with the pseudoautosomal parts of Y copied from X (the NCBI analysis set blanks them)."""
+import sys, json, base64, os, collections, numpy as np
+D, BIN, IDX, NF, MB = sys.argv[1], sys.argv[2], sys.argv[3], int(sys.argv[4]), float(sys.argv[5]); TOP = 300; W, HEAD, TAIL, FL = 600, 150, 250, 1000
+M = np.memmap(BIN, np.uint8, 'r'); OFF = json.load(open(IDX)); CH = [*map(str, range(1, 23)), 'X', 'Y', 'MT']
+code = np.full(256, 4, np.uint8); code[[65, 67, 71, 84]] = 0, 1, 2, 3
+G = json.load(open(D + '/genes.json')); by = collections.defaultdict(list); [by[g[2]].append(i) for i, g in enumerate(G)]
+def cut(c, a, b): o = OFF[CH[c]][0]; return code[M[o + a - 1:o + b]]
+def rc(q): q = q[::-1]; return np.where(q < 4, 3 - q, 4).astype(np.uint8)
+def pack(q):
+    n = np.flatnonzero(q == 4); r = []
+    if len(n): e = np.split(n, np.flatnonzero(np.diff(n) > 1) + 1); r = [[int(x[0]), len(x)] for x in e]
+    q = np.where(q == 4, 0, q); q = np.concatenate([q, np.zeros(-len(q) % 4, np.uint8)]).astype(np.uint8)
+    return base64.b64encode((q[0::4] << 6 | q[1::4] << 4 | q[2::4] << 2 | q[3::4]).astype(np.uint8).tobytes()).decode(), r
+ST = [json.load(open(f'{D}/struct/{c}.json')) for c in range(25)]
+def gaps(E): X = sorted(map(tuple, E)); return [a1 - b0 - 1 for (_, b0), (a1, _) in zip(X, X[1:]) if a1 - b0 > 1]
+B6 = {c: i for i, c in enumerate('ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/')}; SOME = collections.defaultdict(set); nm = 0
+for c in range(25): # record of 14 characters per mutation, the first four its place (mutation.js)
+    for k, g in json.load(open(f'{D}/mut/{c}.json'))['g'].items():
+        s, E, _ = ST[c][int(k)]; X = sorted(map(tuple, E)); P = [X[0][0] - 1000 + sum(B6[ch] << 6 * (3 - j) for j, ch in enumerate(g[0][o:o + 4])) for o in range(0, len(g[0]), 14)]; l, h = (HEAD, TAIL) if s == 1 else (TAIL, HEAD)
+        for j, ((_, b0), (a1, _)) in enumerate(zip(X, X[1:])):
+            if a1 - b0 - 1 > W and (m := sum(b0 + l < p + 60 and p - 60 < a1 - h for p in P if b0 < p < a1)): SOME[by[c][int(k)]].add(j); nm += m
+INL = {i: gaps(ST[c][k][1]) for c in range(25) for k, i in enumerate(by[c])}; EXL = {i: 0 if ST[c][k][2] else sum(e[1] - e[0] + 1 for e in ST[c][k][1]) for c in range(25) for k, i in enumerate(by[c])}
+def ILEN(c, k): X = sorted(map(tuple, ST[c][k][1])); return [a1 - b0 - 1 for (_, b0), (a1, _) in zip(X, X[1:])]
+EXTRA = {i: sum(L - HEAD - TAIL for j, L in enumerate(ILEN(c, k)) if j in SOME[i]) for c in range(25) for k, i in enumerate(by[c]) if i in SOME}
+cost = lambda i: (sum(n - HEAD - TAIL for n in INL[i] if n > W) - EXTRA.get(i, 0)) / 3; used = sum(8 / 6 * (EXL[i] + sum(n if n <= W else HEAD + TAIL for n in INL[i])) / 4 + 22 for i in INL) + sum(EXTRA.values()) / 3
+mt = {int(k): v for k, v in json.load(open(D + '/mut/top.json'))['n'].items()}; first_ = [i for i, g in enumerate(G) if g[10] or g[0] == 'ELOVL2']; first_ += [i for c in range(22) for k, o in json.load(open(f'{D}/meth/{c}.json')).items() if (i := by[c][int(k)]) not in first_ and any(sum(v is not None for v in q[3]) > 1 for q in o.get('c', []))]; first_ += [i for i in sorted(mt, key=lambda i: -mt[i])[:TOP] if i not in set(first_)]
+FULL = {i for i in INL if cost(i) == 0}; print('intr/ with the ends of long introns only', round(used / 1e6, 1), 'MB;', len(first_), 'genes come first')
+for i in first_ + sorted((i for i, g in enumerate(G) if g[6] == 'pc'), key=lambda i: sum(INL[i])) + (list(INL) if not MB else []):
+    if i in FULL: continue
+    if MB and used + cost(i) > MB * 1e6: assert i not in first_, 'no room for the genes that come first'; break
+    FULL.add(i); used += cost(i)
+print('introns whole for a disease mutation', sum(map(len, SOME.values())), 'with', nm, 'mutations')
+print('all introns whole:', len(FULL), 'genes,', sum(G[i][6] == 'pc' for i in FULL), 'of', sum(g[6] == 'pc' for g in G), 'protein-coding;', sum(len(INL[i]) > 0 and i in FULL for i in INL), 'of', sum(len(INL[i]) > 0 for i in INL), 'genes with introns; the last one added has', sum(INL[i]), 'bases of intron;', 'whole introns', sum(len(INL[i]) if i in FULL else sum(n <= W for n in INL[i]) + len(SOME.get(i, ())) for i in INL), 'of', sum(map(len, INL.values())))
+[os.makedirs(f'{D}/{x}', exist_ok=True) for x in ('seq', 'dna', 'intr')]; st = collections.Counter(); ends = collections.Counter(); rec = {}
+for c in range(25):
+    S = ST[c]; L = OFF[CH[c]][1]; P, T, U, Q = {}, {}, {}, {}
+    for k, i in enumerate(by[c]):
+        s, E, cd = S[k]; X = sorted(map(tuple, E)); a, b = X[0][0], X[-1][1]; plus = s == 1; o = (lambda q: q) if plus else rc
+        lo = (max(1, a - FL), a - 1); hi = (b + 1, min(L, b + FL))
+        for J, (x, y) in ((P, lo if plus else hi), (T, hi if plus else lo)):
+            if y >= x: t, r = pack(o(cut(c, x, y))); J[k] = [y - x + 1, t] + ([r] if r else [])
+        if cd:
+            q = np.concatenate([cut(c, max(x, cd[0]), min(y, cd[1])) for x, y in X if y >= cd[0] and x <= cd[1]]); q = o(q); t, r = pack(q); st['coding with N'] += bool(r)
+            if not r: Q[k] = [len(q), t]
+            z = np.zeros(0, np.uint8); l = np.concatenate([z] + [cut(c, x, min(y, cd[0] - 1)) for x, y in X if x < cd[0]]); h = np.concatenate([z] + [cut(c, max(x, cd[1] + 1), y) for x, y in X if y > cd[1]])
+            u5, u3 = (l, h) if plus else (rc(h), rc(l))
+            if len(u5) + len(u3): t, r = pack(np.concatenate([u5, u3])); U[k] = [len(u5), len(u3), t] + ([r] if r else [])
+        reg = [] if cd else list(X)
+        for j, ((_, b0), (a1, _)) in enumerate(zip(X, X[1:])):
+            x, y = b0 + 1, a1 - 1; n = y - x + 1
+            if n <= 0: st['touching exons'] += 1; continue
+            if n <= W or i in FULL or j in SOME.get(i, ()): reg.append((x, y))
+            else: l, r_ = (HEAD, TAIL) if plus else (TAIL, HEAD); reg += [(x, x + l - 1), (y - r_ + 1, y)]
+            if n >= 30: v = o(np.concatenate([cut(c, x, x + 1), cut(c, y - 1, y)])); ends['ACGTN'[v[0]] + 'ACGTN'[v[1]] + '-' + 'ACGTN'[v[2]] + 'ACGTN'[v[3]]] += 1
+        if reg: q = np.concatenate([cut(c, x, y) for x, y in reg]); t, r = pack(q); more = 1 if i in FULL and any(n > W for n in INL[i]) else sorted(SOME.get(i, ())); rec[i] = [t, len(q)] + ([r or 0, more] if more else [r] if r else []); st['intr bases'] += len(q)
+    for n, J in (('dna/p', P), ('dna/t', T), ('dna/u', U), ('seq/', Q)): json.dump(J, open(f'{D}/{n}{c}.json', 'w'), separators=(',', ':')); st[n] += len(J)
+tot = sum(ends.values()); print(dict(st)); print('introns of 30+ bases', tot, [(k, f'{v / tot:.2%}') for k, v in ends.most_common(5)])
+size = [len(rec[i][0]) + 24 if i in rec else 0 for i in range(len(G))]; tgt = sum(size) / NF; first = []; cur = 0; acc = 0
+for f in range(NF):
+    a = cur
+    while cur < len(G) and (acc < tgt * (f + 1) - 1e-6 or f == NF - 1): acc += size[cur]; cur += 1
+    json.dump({str(i - a): rec[i] for i in range(a, cur) if i in rec}, open(f'{D}/intr/{f}.json', 'w'), separators=(',', ':')); first.append(a)
+json.dump(first, open(D + '/../build/intr_first.json', 'w')); print('INTR =', json.dumps(first, separators=(',', ':')))

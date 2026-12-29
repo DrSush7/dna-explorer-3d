@@ -1,0 +1,23 @@
+# ClinVar VCF -> small pathogenic / likely pathogenic variants (>=1 star) with their genes; counts of the other classes per gene
+import gzip,collections,pickle,re
+R='/home/claude/gse/mut/raw/clinvar.vcf.gz'; STAR={'practice_guideline':4,'reviewed_by_expert_panel':3,'criteria_provided,_multiple_submitters,_no_conflicts':2,'criteria_provided,_multiple_submitters':2,'criteria_provided,_single_submitter':1}
+V=[]; cls=collections.Counter(); cnt=collections.defaultdict(lambda:[0]*5); big=0; st=collections.Counter(); hdr=''
+for l in gzip.open(R,'rt'):
+    if l[0]=='#':
+        if 'fileDate' in l: hdr=l.strip()
+        continue
+    c,p,i,ref,alt,_,_,inf=l.rstrip('\n').split('\t'); I=dict(x.split('=',1) for x in inf.split(';') if '=' in x); s=I.get('CLNSIG','')
+    cls[s.split('|')[0]]+=1; g=[x.split(':')[0] for x in I.get('GENEINFO','').split('|') if x]; b=s.split('|')[0]
+    k=0 if re.match(r'(Pathogenic|Likely_pathogenic)',b) else 2 if b.startswith('Uncertain') else 3 if b.startswith('Conflicting') else 4 if b.startswith(('Benign','Likely_benign')) else -1
+    if k<0: continue
+    if k==0:
+        q=STAR.get(I.get('CLNREVSTAT',''),0); st[q]+=1
+        if q==0 or alt=='.' or not set(ref+alt)<=set('ACGT'): 
+            continue
+        if max(len(ref),len(alt))>51: k=1
+        else: V.append((c,int(p),ref,alt,int(i),1 if b.startswith('Likely') else 0,q,g,I.get('CLNDN',''),I.get('MC',''),s,I.get('ORIGIN','')))
+    for x in g: cnt[x][k]+=1
+print(hdr); print(cls.most_common(14)); print('P/LP stars',st,'kept',len(V)); print(collections.Counter(v[5] for v in V), collections.Counter(len(v[2])==len(v[3])==1 for v in V)); print(collections.Counter(v[0] for v in V).most_common(30))
+pickle.dump((V,dict(cnt)),open('/home/claude/gse/mut/v.pkl','wb'))
+for v in V:
+    if v[4] in (15333,17661,7105,9): print(v)

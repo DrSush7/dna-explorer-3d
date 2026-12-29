@@ -1,0 +1,64 @@
+"""Makes the files that DNA Explorer 3D keeps as assets, by place in the genome (not by gene, so overlapping genes share them). Two sets:
+
+by_place.py atlas <mref_pool.npy> <hg38.bin> <hg38.json> <out folder>       the pooled Human Methylation Atlas (mref.py's cache) for every CpG of hg38, about 131,000 CpGs a file; read by atlas.js
+  pos  steps from one CpG to the next, 7 bits a byte, low part first, high bit = more follows; the first counts from `from`, so it is 0. Position = the C on the + strand, counted from 1
+  lev  one byte per CpG for granulocytes, T cells, hepatocytes, neurons, skeletal muscle: 0-35 = share methylated x 35, rounded; 36 = fewer than 5 reads. pos and lev are gzip as base64
+
+by_place.py letters <site folder: genes.json, struct/> <hg38.bin> <hg38.json> <out folder>       the letters of every stretch from the first to the last drawn exon of a gene with an intron over 600 bases; read by letters.js
+  runs  first position and length of each stretch, one after the other; no run crosses a file or a chromosome
+  n     the same for letters the genome doesn't know (N and the few mixed codes)
+  two   the letters of all runs joined, 2 bits each (A 0, C 1, G 2, T 3; first letter in the high bits), as base64
+
+Both write <out folder>/../<set>_files.json: name, chromosome, places, size and sha256 of every file. After the upload the ids of the assets are matched by sha256 and written into atlas.js / letters.js."""
+import sys, json, os, zlib, base64, hashlib, collections, numpy as np
+from multiprocessing import Pool
+MODE, SRCF, BIN, IDX, OUT = sys.argv[1:6]; CH = [*map(str, range(1, 23)), 'X', 'Y', 'MT']; SIZE = 131072; LET = 7_500_000; WHOLE = 600; OFF = json.load(open(IDX)); M = np.memmap(BIN, np.uint8, 'r')
+SRC = {'atlas': 'Human Methylation Atlas, Loyfer et al., Nature 2023, GEO GSE186458, hg38. Samples pooled per cell type; at least 5 reads.', 'letters': 'Human genome GRCh38, GenBank GCA_000001405.15, + strand'}[MODE]
+def save(name, d, **more):
+    t = json.dumps(d, separators=(',', ':')); open(f'{OUT}/{name}', 'w').write(t); return {'f': name, **more, 'size': len(t), 'sha256': hashlib.sha256(t.encode()).hexdigest()}
+def gz(b):
+    best = None
+    for s in (zlib.Z_DEFAULT_STRATEGY, zlib.Z_HUFFMAN_ONLY, zlib.Z_FILTERED):
+        z = zlib.compressobj(9, zlib.DEFLATED, 31, 9, s); d = z.compress(b) + z.flush(); best = d if best is None or len(d) < len(best) else best
+    return base64.b64encode(best).decode()
+def steps(p):
+    g = np.diff(p, prepend=p[0]).astype(np.int64); out = np.zeros((len(g), 4), np.uint8); use = np.zeros((len(g), 4), bool)
+    for k in range(4): r = g >> (7 * (k + 1)); out[:, k] = (g >> (7 * k)) & 127 | np.where(r > 0, 128, 0); use[:, k] = (k == 0) | ((g >> (7 * k)) > 0)
+    return out[use].tobytes()
+def one_atlas(a):
+    c, k, p, lo, hi, name = a; V = np.load(SRCF, mmap_mode='r'); v = np.asarray(V[:, lo:hi]).copy(); v[v == 255] = 36; assert v.max() <= 36
+    return save(name, {'src': SRC, 'chr': CH[c], 'part': k, 'n': len(p), 'from': int(p[0]), 'to': int(p[-1]), 'pos': gz(steps(p)), 'lev': [gz(x.tobytes()) for x in v]}, c=c, k=k, n=len(p), **{'from': int(p[0]), 'to': int(p[-1])})
+CODE = np.full(256, 4, np.uint8); CODE[[65, 67, 71, 84]] = [0, 1, 2, 3]
+def one_letters(a):
+    c, k, runs, name = a; o = OFF[CH[c]][0]; q = CODE[np.concatenate([np.asarray(M[o + x - 1:o + x - 1 + n]) for x, n in runs])]; N = []; at = 0
+    for x, n in runs:
+        b = np.r_[False, q[at:at + n] == 4, False].astype(np.int8); e = np.flatnonzero(np.diff(b)); N += [[int(x + s), int(t - s)] for s, t in zip(e[::2], e[1::2])]; at += n
+    q[q == 4] = 0; q = np.r_[q, np.zeros(-len(q) % 4, np.uint8)].reshape(-1, 4); two = q[:, 0] << 6 | q[:, 1] << 4 | q[:, 2] << 2 | q[:, 3]
+    return save(name, {'src': SRC, 'chr': CH[c], 'part': k, 'runs': [int(z) for r in runs for z in r], 'n': [z for r in N for z in r], 'two': base64.b64encode(two.tobytes()).decode()}, c=c, k=k, n=int(at), **{'from': int(runs[0][0]), 'to': int(runs[-1][0] + runs[-1][1] - 1)})
+if __name__ == '__main__':
+    os.makedirs(OUT, exist_ok=True); jobs = []
+    if MODE == 'atlas':
+        n0 = 0
+        for c in range(25):
+            o, L = OFF[CH[c]]; s = np.asarray(M[o:o + L]); p = np.flatnonzero((s[:-1] == 67) & (s[1:] == 71)) + 1; k = max(1, round(len(p) / SIZE)); e = [len(p) * i // k for i in range(k + 1)]
+            for i in range(k): jobs.append((c, i, p[e[i]:e[i + 1]].astype(np.int64), n0 + e[i], n0 + e[i + 1], f'{len(jobs):03d}.json'))
+            n0 += len(p)
+    else:
+        for c in range(25):
+            S = json.load(open(f'{SRCF}/struct/{c}.json')); I = []
+            for s, E, cd in (S.values() if isinstance(S, dict) else S):
+                X = sorted(map(tuple, E))
+                if any(b[0] - a[1] - 1 > WHOLE for a, b in zip(X, X[1:])): I.append([X[0][0], X[-1][1]])
+            I.sort(); U = []
+            for a, b in I:
+                if U and a <= U[-1][1] + 1: U[-1][1] = max(U[-1][1], b)
+                else: U.append([a, b])
+            tot = sum(b - a + 1 for a, b in U)
+            if not tot: continue
+            k = max(1, round(tot / LET)); e = [tot * i // k for i in range(k + 1)]; at = 0; parts = [[] for _ in range(k)]
+            for a, b in U:
+                while a <= b:
+                    i = int(np.searchsorted(e, at, 'right')) - 1; n = min(b - a + 1, e[i + 1] - at); parts[i].append((a, n)); a += n; at += n
+            for i, r in enumerate(parts): jobs.append((c, i, r, f'{len(jobs):03d}.json'))
+    with Pool(2) as P: R = P.map(one_atlas if MODE == 'atlas' else one_letters, jobs, 1)
+    json.dump(R, open(f'{OUT}/../{MODE}_files.json', 'w')); print(len(R), 'files', sum(r['n'] for r in R), 'CpGs' if MODE == 'atlas' else 'letters', sum(r['size'] for r in R), 'bytes, largest', max(r['size'] for r in R))

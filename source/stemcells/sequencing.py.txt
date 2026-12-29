@@ -1,0 +1,34 @@
+"""Second opinion on the array's "off" calls in ES and iPS cells (26 Dec 2026). Run after build.py; rewrites stem.json.
+usage: sequencing.py <stem.json> <genes.json> <GSE73211_nonisogenic.TPM.txt.gz>
+
+The array (GSE30652) finds no RNA for many genes that sequencing does find. Choi et al. 2015 (GSE73211) sequenced 18 other ES lines and 12 other iPS lines.
+Rule, per gene: if the array does not call it "on" in ES or iPS cells but sequencing finds at least 1 TPM in at least half of those lines, the probe is not trusted:
+  - ES and iPS cells get the sequencing call and the sequencing rank (written as the array level that has the same rank, so the page needs no second scale);
+  - an "off" of the same probe in mesenchymal, neural, fetal, adult and primary samples becomes "not measured". An "on" stays: the probe did find RNA there.
+The genes treated this way are listed in `sq` (differences between gene indices), with `sn` = numbers of lines."""
+import sys, json, gzip, numpy as np, pandas as pd
+P, GENES, TPM = sys.argv[1:4]
+A64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'; V = {c: i for i, c in enumerate(A64)}
+X = json.load(open(P)); assert 'sq' not in X, 'already done'; G = json.load(open(GENES)); S = X['states']; W = len(S) * 2 + 2; idx = np.cumsum(X['g']); d = [list(X['d'][i * W:(i + 1) * W]) for i in range(len(idx))]
+head = gzip.open(TPM, 'rt').readline().split()[1:]; T = pd.read_csv(TPM, sep=r'\s+', skiprows=1, header=None, index_col=0); T.columns = head
+cnt = {}; [cnt.setdefault(k, []).append(i) for i, g in enumerate(G) for k in {g[0], g[12] if len(g) > 12 else g[0]}]; sym = {k: v[0] for k, v in cnt.items() if len(v) == 1}
+T = T[[k in sym for k in T.index]]; T.index = [sym[k] for k in T.index]; T = T[~T.index.duplicated(keep=False)]
+es, ip = [c for c in head if not c.startswith('iPS')], [c for c in head if c.startswith('iPS')]; print(len(es), 'ES lines', len(ip), 'iPS lines,', len(T), 'genes')
+at = {g: r for r, g in enumerate(idx)}; get = lambda r, s: V[d[r][s * 2]] << 6 | V[d[r][s * 2 + 1]]
+def put(r, s, x): d[r][s * 2], d[r][s * 2 + 1] = A64[x >> 6], A64[x & 63]
+pc = [i for i in T.index if G[i][7] == 'protein_coding' and i in at and all(get(at[i], s) >> 10 != 3 for s in range(len(S)))]
+rank = {}; det = {}; lev = np.log2(T + .1)
+for k, L in (('ESC', es), ('iPSC', ip)):
+    m = lev[L].mean(axis=1); ref = np.sort(m.loc[pc].values); rank[k] = pd.Series(np.searchsorted(ref, m.values, 'left') / len(ref) * 100, index=m.index); det[k] = (T[L] >= 1).mean(axis=1)
+E, I = S.index('ESC'), S.index('iPSC'); other = [S.index(k) for k in ('MSC', 'NSC', 'Fetal', 'Adult', 'Primary')]; sq = []; blank = 0
+for g, r in at.items():
+    if g not in T.index: continue
+    a = [get(r, s) >> 10 for s in (E, I)]
+    if 3 in a or 2 in a or max(det['ESC'][g], det['iPSC'][g]) < .5: continue
+    sq.append(int(g))
+    for k, s in (('ESC', E), ('iPSC', I)):
+        f = det[k][g]; q = X['q'][k]; p = min(99, max(0, int(rank[k][g]))); lv = (q[p] + q[p + 1]) / 2 if q[p + 1] > q[p] else q[p]; put(r, s, (2 if f >= .5 else 1 if f >= .08 else 0) << 10 | min(1023, max(0, round((lv - X['off']) / X['step']))))
+    for s in other:
+        if get(r, s) >> 10 == 0: put(r, s, 3 << 10); blank += 1
+sq.sort(); X['sq'] = [sq[0]] + [b - a for a, b in zip(sq, sq[1:])]; X['sn'] = [len(es), len(ip)]; X['d'] = ''.join(''.join(r) for r in d); json.dump(X, open(P, 'w'), separators=(',', ':'))
+print(len(sq), 'genes now read by sequencing in ES and iPS cells;', blank, '"off" readings of the same probes in other samples removed')

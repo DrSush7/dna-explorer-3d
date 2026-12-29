@@ -1,0 +1,6 @@
+"""Last step for genes.json: field 12 = old name (search, links and patient tables still find it) or 0, field 13: 1 = in the lab's expression panel, 2 = no official (HGNC) name, 4 = the reference genome carries a version that can't make the full protein (GENCODE: protein_coding_LoF), 8 = copies of this RNA gene carry the same name in other lists, so a table row with the name alone can't be placed.
+usage: finish.py <site folder> <build folder>"""
+import sys, json
+D, B = sys.argv[1:3]; G = json.load(open(D + '/genes.json')); X = json.load(open(B + '/extra.json')); lab = set(X['lab']); un = set(X['noname']); lof = set(X['lof']); sh = set(X['shared'])
+G = [g[:12] + [X['old'].get(str(i), 0), (i in lab) + 2 * (i in un) + 4 * (i in lof) + 8 * (i in sh)] for i, g in enumerate(G)]; assert all(len(g) == 14 for g in G)
+open(D + '/genes.json', 'w').write('[\n' + ',\n'.join(json.dumps(g, separators=(',', ':'), ensure_ascii=False) for g in G) + '\n]\n'); print(len(G), 'genes', len(lab), 'in the lab panel', len(un), 'without a name', len(lof), 'broken in the reference', sum(bool(g[12]) for g in G), 'with an older name')

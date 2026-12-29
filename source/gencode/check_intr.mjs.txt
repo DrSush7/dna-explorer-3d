@@ -1,0 +1,18 @@
+// Every intron (and RNA exon) of every gene, unpacked by the page's own code, against hg38; and every known mutation: can it be shown in 3D?
+// npx esbuild gencode/check_intr.mjs --bundle --platform=node --format=esm --outfile=/tmp/ci.mjs && node /tmp/ci.mjs
+import fs from 'fs'; import { unpackIntrons, unpackGene, pieceRange, INTR } from '../src/piecedata.js'; import { decode2bit } from '../src/anatomy.js'; import { mutsOf, applyMut, siteOf } from '../src/mutation.js';
+const D = '/home/claude/gse/dist/', J = (p) => JSON.parse(fs.readFileSync(p, 'utf8')); globalThis.fetch = async (u) => ({ ok: true, json: async () => J(D + u) });
+const OFF = J('/home/claude/gse/mut/hg38.json'), fd = fs.openSync('/home/claude/gse/mut/hg38.bin', 'r'), CH = [...Array(22).keys()].map((i) => String(i + 1)).concat('X', 'Y', 'MT');
+const G = J(D + 'genes.json'), first = []; G.forEach((g, i) => { first[g[2]] ??= i; }); const T = { genes: 0, introns: 0, whole: 0, 'introns with a wrong letter': 0, 'exons with a wrong letter': 0, 'genes with introns': 0, 'of these complete': 0, 'coding genes with introns': 0, 'of those complete': 0, bases: 0, 'bases here': 0, mutations: 0, 'shown in 3D': 0, 'cannot be shown': 0 }, no = [];
+let f = -1, I = null; for (let c = 0; c < 25; c++) {
+  const S = J(D + `struct/${c}.json`), Q = J(D + `seq/${c}.json`), U = J(D + `dna/u${c}.json`), F = J(D + `mut/${c}.json`);
+  for (let k = 0; k < S.length; k++) {
+    const gi = first[c] + k, g = G[gi], st = { strand: S[k][0], exons: S[k][1], cds: S[k][2] || null }, E = st.exons.flat(), lo = Math.min(...E), hi = Math.max(...E), q = Buffer.alloc(hi - lo + 1); fs.readSync(fd, q, 0, q.length, OFF[CH[c]][0] + lo - 1); for (let i = 0; i < q.length; i++) if (q[i] !== 65 && q[i] !== 67 && q[i] !== 71 && q[i] !== 84) q[i] = 78;
+    while (f + 1 < INTR.length && INTR[f + 1] <= gi) { f++; I = J(D + `intr/${f}.json`); }
+    const w = unpackGene(q, st), rec = I[gi - INTR[f]], v = rec ? unpackIntrons(rec, st) : null; T.genes++; if (rec && !v) throw new Error('unpack ' + g[0]); const N = st.exons.length - 1; let all = true;
+    for (let i = 0; i < N; i++) { const a = v.introns[i], b = w.introns[i].five; if (!b.length) continue; T.introns++; T.bases += b.length; if (a.three == null) { T.whole++; T['bases here'] += b.length; if (a.five !== b) T['introns with a wrong letter']++; } else { all = false; T['bases here'] += 400; if (a.five.length !== 150 || a.three.length !== 250 || !b.startsWith(a.five) || !b.endsWith(a.three)) T['introns with a wrong letter']++; } }
+    if (!st.cds) st.exons.forEach((_, i) => { if (v.exons[i] !== w.exons[i]) T['exons with a wrong letter']++; }); if (N) { T['genes with introns']++; T['of these complete'] += all; if (g[6] === 'pc') { T['coding genes with introns']++; T['of those complete'] += all; } }
+    if (F.g[k]) { const M = await mutsOf(c, k, st); let mature = null, cds = null; if (st.cds && Q[k]) { const u = U[k], t = u ? decode2bit(u[2], u[0] + u[1]) : ''; cds = decode2bit(Q[k][1], Q[k][0]); mature = t.slice(0, u ? u[0] : 0) + cds + t.slice(u ? u[0] : 0); } for (const m of M.L) { T.mutations++; let A = null; try { A = applyMut(m, st, { mature, cds, intr: v }, c === 24); } catch (e) { no.push(String(e)); } if (A) T['shown in 3D']++; else { T['cannot be shown']++; const s = siteOf(m, st); no.push([g[0], m.id, s ? 'piece ' + s.p : 'outside the exons and introns']); } } }
+  }
+}
+console.log(T); const why = {}; no.forEach((x) => { const k = Array.isArray(x) ? x[2].replace(/\d+/, '') : x; why[k] = (why[k] || 0) + 1; }); console.log(why, no.filter((x) => Array.isArray(x) && x[2][0] === 'p').slice(0, 12));

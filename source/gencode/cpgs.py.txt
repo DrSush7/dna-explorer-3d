@@ -1,0 +1,24 @@
+"""CpG layers from the all-CpG file (../ageing/all_cpgs_*.bin): am/{c}.json (49 characters per CpG: ageing 37 + cell states 12) and am/top.json. No refit needed.
+usage: cpgs.py <all_cpgs joined and gunzipped> <site folder> <old site folder>
+Kept: CpGs in a gene of the list or within 1 kb. am/top.json (the lists on the genome card) needs the test statistics, which the file does not hold: the lists chosen on 26 Dec 2026
+are carried over, each CpG with its gene's new place in the list."""
+import sys, json, collections, numpy as np, os
+SRC, D, OLD = sys.argv[1:4]; b = open(SRC, 'rb').read(); assert b[:4] == b'GSE1'; n = int.from_bytes(b[4:8], 'little'); o = 8
+def col(t, k=1):
+    global o
+    x = np.frombuffer(b, t, n * k, o); o += x.nbytes; return x.reshape(k, n) if k > 1 else x
+num = col('<u4'); ch = col('u1'); pos = col('<u4'); lev = col('u1', 9); chg = col('<i2', 9); st = col('u1', 12); assert o == len(b), (o, len(b)); print('CpGs', n)
+A = np.frombuffer(b'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/', np.uint8); G = json.load(open(D + '/genes.json')); os.makedirs(D + '/am', exist_ok=True); keep = 0; sig = np.zeros(9, int); states = 0; size = 0
+for c in range(22):
+    m = []
+    for a, z in sorted((g[3] - 1000, g[4] + 1000) for g in G if g[2] == c):
+        if m and a <= m[-1][1]: m[-1][1] = max(m[-1][1], z)
+        else: m.append([a, z])
+    s, e = np.array(m).T; q = np.flatnonzero(ch == c); p = pos[q].astype(np.int64); k = np.searchsorted(s, p, 'right') - 1; q = q[(k >= 0) & (p <= e[k])]
+    q = q[(lev[:, q] < 255).any(0)]; p = pos[q].astype(np.int64); assert (np.diff(p) >= 0).all(); d = np.diff(p, prepend=0); C = []
+    for x in (d, num[q].astype(np.int64)): C += [x >> (6 * (4 - r)) & 63 for r in range(5)]
+    for t in range(9): x = chg[t, q].astype(np.int64); v = lev[t, q].astype(np.int64) * 1024 + np.where(x == 0, 0, x + 512); C += [v >> 12 & 63, v >> 6 & 63, v & 63]; sig[t] += (x != 0).sum()
+    C += [st[t, q].astype(np.int64) for t in range(12)]; json.dump({'n': len(q), 'd': A[np.stack(C, 1)].tobytes().decode()}, open(f'{D}/am/{c}.json', 'w'), separators=(',', ':')); keep += len(q); states += int((st[:, q] < 63).any(0).sum()); size += os.path.getsize(f'{D}/am/{c}.json')
+print('kept', keep, 'with cell states', states, 'MB', round(size / 1e6, 1), 'changing', dict(zip('blood breast colon kidney lung muscle ovary prostate testis'.split(), sig.tolist())))
+O = json.load(open(OLD + '/genes.json')); at = {g[1]: i for i, g in enumerate(G)}; T = json.load(open(OLD + '/am/top.json')); T['t'] = [[[at[O[x[0]][1]], *x[1:]] for x in r] for r in T['t']]; T['all'] = [[at[O[x[0]][1]], *x[1:]] for x in T['all']]
+json.dump(T, open(D + '/am/top.json', 'w'), separators=(',', ':')); print('lists:', [G[x[0]][0] for x in T['all'][:8]])

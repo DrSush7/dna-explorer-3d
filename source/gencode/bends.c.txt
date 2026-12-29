@@ -1,0 +1,38 @@
+/* Predicted bends of a whole chromosome: the wedge model of allbend/stream.js in C, same steps, same smoothing, same peaks (>= 25 degrees, highest within 25 bases either side), same carried frame.
+   gcc -O3 -march=native -o bends bends.c -lm ; bends hg38.bin <offset> <length> > sites.bin      per site: u32 position (1-based), u8 (deg-25)*2, u8 direction/256 of a turn */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <math.h>
+#define TAIL 100
+#define CARRY 60
+#define PIECE 1000000
+static const double D2R=M_PI/180; typedef double M3[9];
+static void mm(const double*A,const double*B,double*C){for(int i=0;i<3;i++)for(int j=0;j<3;j++)C[i*3+j]=A[i*3]*B[j]+A[i*3+1]*B[3+j]+A[i*3+2]*B[6+j];}
+static void ra(double x,double y,double z,double g,double*o){double n=sqrt(x*x+y*y+z*z);if(n<1e-12||fabs(g)<1e-12){double I[9]={1,0,0,0,1,0,0,0,1};memcpy(o,I,72);return;}x/=n;y/=n;z/=n;double c=cos(g),s=sin(g),t=1-c;double R[9]={t*x*x+c,t*x*y-s*z,t*x*z+s*y,t*x*y+s*z,t*y*y+c,t*y*z-s*x,t*x*z-s*y,t*y*z+s*x,t*z*z+c};memcpy(o,R,72);}
+static double W[25][3]; static double Q[25][9],R[25][3];
+static void setw(char a,char b,double r,double t,double w){const char*L="ACGT",*C="TGCA";int i=strchr(L,a)-L,j=strchr(L,b)-L,ci=strchr(L,C[j])-L,cj=strchr(L,C[i])-L;W[i*5+j][0]=r;W[i*5+j][1]=t;W[i*5+j][2]=w;if(ci*5+cj!=i*5+j){W[ci*5+cj][0]=r;W[ci*5+cj][1]=-t;W[ci*5+cj][2]=w;}}
+static void ortho(double*M){double a[3]={M[0],M[3],M[6]},b[3]={M[1],M[4],M[7]},c[3];double m=sqrt(a[0]*a[0]+a[1]*a[1]+a[2]*a[2]);for(int i=0;i<3;i++)a[i]/=m;double d=a[0]*b[0]+a[1]*b[1]+a[2]*b[2];for(int i=0;i<3;i++)b[i]-=d*a[i];m=sqrt(b[0]*b[0]+b[1]*b[1]+b[2]*b[2]);for(int i=0;i<3;i++)b[i]/=m;c[0]=a[1]*b[2]-a[2]*b[1];c[1]=a[2]*b[0]-a[0]*b[2];c[2]=a[0]*b[1]-a[1]*b[0];for(int i=0;i<3;i++){M[i*3]=a[i];M[i*3+1]=b[i];M[i*3+2]=c[i];}}
+int main(int ac,char**av){FILE*f=fopen(av[1],"rb");long off=atol(av[2]),len=atol(av[3]);fseek(f,off,SEEK_SET);unsigned char*s=malloc(len);if(fread(s,1,len,f)!=len)return 1;
+ for(int i=0;i<25;i++){W[i][0]=W[i][1]=0;W[i][2]=34.3;}
+ setw('A','A',-6.5,3.2,35.62);setw('G','A',-2.7,-4.6,36.9);setw('A','G',8.4,-0.3,27.7);setw('G','G',1.2,-1.8,33.67);setw('A','T',2.6,0,31.5);setw('A','C',-0.9,-0.7,34.4);setw('G','C',-5,0,40);setw('T','A',0.9,0,36);setw('C','A',1.6,3.1,34.5);setw('C','G',6.7,0,29.8);
+ for(int k=0;k<25;k++){double h[9],g[9],HW[9];ra(0,0,1,W[k][2]/2*D2R,h);ra(W[k][1],W[k][0],0,hypot(W[k][0],W[k][1])*D2R,g);mm(h,g,HW);mm(HW,h,Q[k]);R[k][0]=HW[2];R[k][1]=HW[5];R[k][2]=HW[8];}
+ unsigned char code[256];memset(code,4,256);code['A']=0;code['C']=1;code['G']=2;code['T']=3;
+ double*P=malloc(24L*(PIECE+TAIL)),*S=calloc(3L*(PIECE+TAIL),8);float*cv=malloc(4L*(PIECE+TAIL));int*pk=malloc(4L*(PIECE/20+100));double tail[TAIL*3];
+ double M[9]={1,0,0,0,1,0,0,0,1},ox=0,oy=0,oz=0;int prev=-1,has=0,hasU=0;long base=0,emit=45,Ug=0;double U0[3];long tot=0;
+ for(long at=0;at<len;at+=PIECE){int sl=len-at<PIECE?len-at:PIECE,n0=has?TAIL:0,N=n0+sl,cnt=0;if(n0)memcpy(P,tail,sizeof tail);
+  for(int j=n0;j<N;j++){int c=code[s[at+j-n0]];if(prev>=0){int k=prev*5+c;double*r=R[k],*q=Q[k];ox+=M[0]*r[0]+M[1]*r[1]+M[2]*r[2];oy+=M[3]*r[0]+M[4]*r[1]+M[5]*r[2];oz+=M[6]*r[0]+M[7]*r[1]+M[8]*r[2];double C[9];mm(M,q,C);memcpy(M,C,72);if(++cnt==4096){cnt=0;ortho(M);}}P[j*3]=ox;P[j*3+1]=oy;P[j*3+2]=oz;prev=c;}
+  double x=0,y=0,z=0;for(int j=5;j<N-5;j++){if((j&255)==5){x=y=z=0;for(int i=j-5;i<=j+5;i++){x+=P[i*3];y+=P[i*3+1];z+=P[i*3+2];}}else{int a=(j+5)*3,b=(j-6)*3;x+=P[a]-P[b];y+=P[a+1]-P[b+1];z+=P[a+2]-P[b+2];}S[j*3]=x/11;S[j*3+1]=y/11;S[j*3+2]=z/11;}
+  memset(cv,0,4L*N);for(int j=20;j<N-20;j++){double*a=S+j*3,*b=a-45,*c=a+45;double ux=a[0]-b[0],uy=a[1]-b[1],uz=a[2]-b[2],vx=c[0]-a[0],vy=c[1]-a[1],vz=c[2]-a[2];double d=sqrt(ux*ux+uy*uy+uz*uz)*sqrt(vx*vx+vy*vy+vz*vz);if(d==0)d=1;double q=(ux*vx+uy*vy+uz*vz)/d;if(q>0.92)continue;cv[j]=acos(q<-1?-1:q)/D2R;} /* cos 23 deg = 0.92: smaller angles are never a peak */
+  int end=N-46,np=0;for(int j=(emit-base>45?emit-base:45);j<end;j++){if(cv[j]<25)continue;int ok=1;for(int i=j-25;i<=j+25;i++)if(cv[i]>cv[j]||(cv[i]==cv[j]&&i<j)){ok=0;break;}if(ok)pk[np++]=j;}
+  #define TG(j,o) {double*a_=S+(j)*3;double X=a_[3]-a_[-3],Y=a_[4]-a_[-2],Z=a_[5]-a_[-1],L_=sqrt(X*X+Y*Y+Z*Z);if(L_==0)L_=1;o[0]=X/L_;o[1]=Y/L_;o[2]=Z/L_;}
+  int j0;double U[3],t0[3];if(hasU){j0=Ug-base;memcpy(U,U0,24);TG(j0,t0);}else{j0=6;TG(6,t0);double d=t0[1];U[0]=-d*t0[0];U[1]=1-d*t0[1];U[2]=-d*t0[2];double m=sqrt(U[0]*U[0]+U[1]*U[1]+U[2]*U[2]);if(m<1e-6){d=t0[0];U[0]=1-d*t0[0];U[1]=-d*t0[1];U[2]=-d*t0[2];m=sqrt(U[0]*U[0]+U[1]*U[1]+U[2]*U[2]);}for(int i=0;i<3;i++)U[i]/=m;}
+  int jC=N-CARRY,p=0;while(p<np&&pk[p]<=j0)p++;int lastj=jC;if(np&&pk[np-1]>lastj)lastj=pk[np-1];
+  for(int j=j0+1;j<=lastj;j++){double t[3];TG(j,t);double c=t0[0]*t[0]+t0[1]*t[1]+t0[2]*t[2],kx=t0[1]*t[2]-t0[2]*t[1],ky=t0[2]*t[0]-t0[0]*t[2],kz=t0[0]*t[1]-t0[1]*t[0];double a=U[0],b=U[1],e=U[2];
+   if(1+c>1e-9){double g=(kx*a+ky*b+kz*e)/(1+c);double a1=U[0]*c+(ky*U[2]-kz*U[1])+kx*g,b1=U[1]*c+(kz*U[0]-kx*U[2])+ky*g,e1=U[2]*c+(kx*U[1]-ky*U[0])+kz*g;a=a1;b=b1;e=e1;}
+   double d=a*t[0]+b*t[1]+e*t[2];a-=d*t[0];b-=d*t[1];e-=d*t[2];double m=sqrt(a*a+b*b+e*e);if(m==0)m=1;U[0]=a/m;U[1]=b/m;U[2]=e/m;memcpy(t0,t,24);
+   if(j==jC){memcpy(U0,U,24);Ug=base+jC;hasU=1;}
+   if(p<np&&pk[p]==j){double*q=S+j*3;double ux=q[0]-q[-45],uy=q[1]-q[-44],uz=q[2]-q[-43],vx=q[45]-q[0],vy=q[46]-q[1],vz=q[47]-q[2];double X=uy*vz-uz*vy,Y=uz*vx-ux*vz,Z=ux*vy-uy*vx,am=sqrt(X*X+Y*Y+Z*Z);if(am==0)am=1;double V[3]={t[1]*U[2]-t[2]*U[1],t[2]*U[0]-t[0]*U[2],t[0]*U[1]-t[1]*U[0]};
+    double au=(X*U[0]+Y*U[1]+Z*U[2])/am,aw=(X*V[0]+Y*V[1]+Z*V[2])/am;unsigned g=base+j+1;long dd=lround((cv[j]-25)*2);unsigned char o[6];memcpy(o,&g,4);o[4]=dd<0?0:dd>255?255:dd;o[5]=(unsigned char)((long)floor(atan2(aw,au)/(2*M_PI)*256+0.5)&255);fwrite(o,1,6,stdout);tot++;p++;}}
+  emit=base+end;memcpy(tail,P+(N-TAIL)*3,sizeof tail);has=1;base+=N-TAIL;}
+ fprintf(stderr,"%ld sites\n",tot);return 0;}

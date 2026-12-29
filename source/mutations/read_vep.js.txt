@@ -1,0 +1,17 @@
+// run on www.ensembl.org in the tab of the finished VEP job; ID = submission id
+const bgz = async (b, cb) => { // bgzip: one deflate block after another
+  let p = 0, tail = ''; const td = new TextDecoder();
+  while (p < b.length) {
+    const e = p + 12 + (b[p + 10] | b[p + 11] << 8); let q = p + 12, bs = -1;
+    while (q < e) { if (b[q] === 66 && b[q + 1] === 67) bs = (b[q + 4] | b[q + 5] << 8) + 1; q += 4 + (b[q + 2] | b[q + 3] << 8); }
+    const t = tail + td.decode(await new Response(new Blob([b.subarray(e, p + bs - 8)]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer(), { stream: true }), c = t.lastIndexOf('\n');
+    if (c >= 0) t.slice(0, c).split('\n').forEach(cb); tail = t.slice(c + 1); p += bs;
+  }
+  if (tail) cb(tail);
+};
+const b = new Uint8Array(await (await fetch(`/api/tools/vep/submissions/${ID}/download`)).arrayBuffer()), out = []; let k = -1;
+await bgz(b, (l) => {
+  if (l[0] === '#') { if (/ID=CSQ/.test(l)) k = l.match(/Format: ([^"]+)/)[1].split('|').indexOf('AVI_PHRED'); return; }
+  const f = l.split('\t'), S = new Set(f[7].replace(/^.*CSQ=/, '').split(',').map((c) => c.split('|')[k])); S.delete(''); S.delete(undefined);
+  out.push(`${f[0]}\t${f[1]}\t${f[3]}\t${f[4]}\t${[...S].join('/')}`); // more than one score would show as a/b
+});

@@ -1,0 +1,18 @@
+# the scores read in the browser -> avi.pkl {(chromosome, position, ref, alt): PHRED}, checked against the list that was sent
+import gzip,pickle,sys
+W=set()
+for l in gzip.open('/home/claude/gse/avi/out/clinvar_snvs.vcf.gz','rt'):
+    if l[0]!='#': c,p,_,r,a=l.split('\t')[:5]; W.add((c,int(p),r,a))
+A={}; empty=two=extra=0; f=gzip.open(sys.argv[1],'rt')
+for l in f:
+    if l[0]=='#': print(l.strip()); continue
+    c,p,r,a,x=l.rstrip('\n').split('\t'); c=c.replace('chr',''); c='MT' if c=='M' else c; k=(c,int(p),r,a)
+    if k not in W: extra+=1; continue
+    if x=='': empty+=1; continue
+    if '/' in x: two+=1; x=x.split('/')[0]
+    A[k]=float(x)
+v=sorted(A.values()); q=lambda t:v[int(t*(len(v)-1))]
+print('sent',len(W),'scored',len(A),'returned without a score',empty,'two scores',two,'not asked for',extra,'never returned',len(W)-len(A)-empty); print('min 5% 25% 50% 75% 95% max',[round(q(t),2) for t in (0,.05,.25,.5,.75,.95,1)])
+by={}
+for k in W-set(A): by[k[0]]=by.get(k[0],0)+1
+print('without a score by chromosome',by); pickle.dump(A,open('/home/claude/gse/avi/avi.pkl','wb'))

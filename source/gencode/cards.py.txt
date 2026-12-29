@@ -1,0 +1,395 @@
+"""Build per-gene card data for the Gene Strand Explorer.
+
+usage: cards.py <build folder: genes9.json, extra.json, tx2gene.json, canon.json> <UniProt reviewed human TSV> <curated.json> <pseudogene_notes.json> <site folder>
+Outputs: genes.json (adds hallmark mask, curated flag), cards/<chr>.json (card data, same order as genes)
+27 Dec 2026: from ../build_content.py. UniProt entries are matched by their Ensembl transcripts first (the table lists ENST numbers), then by name: HBA1 and HBA2 share one
+entry and failed on the name alone. New kinds: snRNA, Y RNA, 7SL and others, and the regulatory pseudogenes."""
+import csv, json, re, sys, os, bisect, collections
+
+csv.field_size_limit(10**9)
+B, UNIPROT, CURATED, PNOTES, OUT = sys.argv[1:6]
+G = json.load(open(B + "/genes9.json")); EX = json.load(open(B + "/extra.json")); TX = json.load(open(B + "/tx2gene.json")); CANON = {int(k): v.split(".")[0] for k, v in json.load(open(B + "/canon.json")).items()}; NOTES = json.load(open(PNOTES))
+CUR = json.load(open(CURATED))
+
+# ───────── UniProt ─────────
+prim, syn = {}, collections.defaultdict(list)
+with open(UNIPROT) as f:
+    rd = csv.reader(f, delimiter='\t'); H = next(rd)
+    for r in rd:
+        names = r[1].replace(';', ' ').split()
+        if not names: continue
+        if names[0] not in prim: prim[names[0]] = r
+        for s in names[1:]: syn[s].append(r)
+
+by_tx = collections.defaultdict(dict)                      # place in the list -> {accession: (entry, lists the canonical transcript)}
+with open(UNIPROT) as f:
+    rd = csv.reader(f, delimiter='\t'); next(rd)
+    for r in rd:
+        for t in re.findall(r'ENST\d+', r[12]):
+            i = TX.get(t)
+            if i is not None: by_tx[i][r[0]] = (r, by_tx[i].get(r[0], (0, False))[1] or CANON.get(i) == t)
+how = collections.Counter()
+def uni_at(i):
+    sym = G[i][0].replace('_PAR_Y', ''); c = by_tx.get(i)
+    if c:
+        v = sorted(c.values(), key=lambda x: (sym not in x[0][1].split()[:1], sym not in x[0][1].replace(';', ' ').split(), not x[1], -len(x[0][3]))); how['transcript'] += 1
+        return v[0][0]
+    for s in (sym, EX['old'].get(str(i))):
+        r = s and uni_for(s)
+        if r: how['name'] += 1; return r
+    how['none'] += 1
+def uni_for(sym):
+    if sym in prim: return prim[sym]
+    if len(syn.get(sym, [])) == 1: return syn[sym][0]
+    return None
+
+def clean(t):
+    t = re.sub(r'^(FUNCTION|PATHWAY|SUBCELLULAR LOCATION|TISSUE SPECIFICITY):\s*', '', t)
+    t = re.sub(r'\{ECO:[^}]*\}', '', t)
+    t = re.sub(r'\s*\((PubMed:\d+(,\s*)?)+\)', '', t)
+    t = re.sub(r'\s*\((By similarity|Probable|Potential)\)', '', t)
+    t = re.sub(r'\[Isoform [^\]]*\]:\s*', '', t)
+    t = re.sub(r'\s+([.,;])', r'\1', t)
+    t = re.sub(r'\s{2,}', ' ', t)
+    return t.strip()
+
+def summary(fn):
+    t = clean(fn)
+    # split into FUNCTION paragraphs; keep the first
+    t = t.split('FUNCTION:')[0].strip()
+    sents = re.split(r'(?<=[a-z0-9\)\]])\.\s+(?=[A-Z])', t)
+    out = ''
+    for s in sents:
+        s = s.strip().rstrip('.')
+        if not s: continue
+        cand = (out + ' ' if out else '') + s + '.'
+        if len(cand) > 380 and out: break
+        out = cand
+        if len(out) > 240: break
+    if len(out) > 420: out = out[:400].rsplit(' ', 1)[0] + '…'
+    return re.sub(r'\.[;.\s]+$', '.', out)
+
+def short_name(pn):
+    n = re.split(r'\s\(', pn)[0].strip()
+    return n
+
+def diseases(d):
+    out = []
+    for m in re.finditer(r'DISEASE:\s*([^\[]+?)\s*(\([A-Z0-9-]+\))?\s*\[MIM', d):
+        n = m.group(1).strip().rstrip(',')
+        n = re.sub(r'\s+', ' ', n)
+        if n and 'Note=' not in n and n not in out: out.append(n)
+    return out[:3]
+
+def pathway(p):
+    p = clean(p)
+    if not p: return ''
+    first = p.split('.')[0]
+    parts = [x.strip() for x in first.split(';') if x.strip()]
+    if not parts: return ''
+    s = parts[0]
+    if len(parts) > 1: s += ' (' + parts[1] + ')'
+    return s[0].lower() + s[1:] if not s[:2].isupper() else s
+
+def reaction(c):
+    m = re.search(r'Reaction=([^;]+);', c)
+    if not m: return ''
+    r = m.group(1)
+    r = re.sub(r'\s*\+\s*H\(\+\)(\(in\)|\(out\))?', '', r)
+    r = re.sub(r'H\(\+\)(\(in\)|\(out\))?\s*\+\s*', '', r)
+    r = r.replace(' = ', ' → ')
+    if len(r) > 120 or '[' in r or '→' not in r: return ''
+    return r.strip().rstrip('.')
+
+# ───────── cell locations ─────────
+LOC_RULES = [
+    (r'mitochondri\w* inner membrane|respiratory chain|atp synthase complex|cristae|mitochondrial intermembrane', 'mito_im'),
+    (r'mitochondri\w* outer membrane', 'mito_om'),
+    (r'mitochondri\w* matrix|mitochondrial nucleoid|mitochondrial (large |small )?ribosom', 'mito_mx'),
+    (r'mitochondri', 'mito'),
+    (r'nucleolus|nucleolar', 'nucleolus'),
+    (r'nuclear (envelope|membrane|pore|lamina|inner membrane|outer membrane)|nucleus (envelope|membrane|inner membrane|outer membrane)|nuclear pore|nucleus lamina', 'nenv'),
+    (r'speckle|spliceosom|cajal|pml body|paraspeckle|nuclear body', 'speckle'),
+    (r'chromosome|chromatin|kinetochore|centromere|telomer|nucleosome|heterochromatin', 'chromatin'),
+    (r'nucle(us|oplasm)', 'nucleus'),
+    (r'endoplasmic reticulum|microsome|sarcoplasmic reticulum', 'er'),
+    (r'golgi', 'golgi'),
+    (r'lysosom|vacuol|autolysosome', 'lyso'),
+    (r'peroxisom', 'perox'),
+    (r'lipid droplet', 'lipid'),
+    (r'endosom|multivesicular', 'endo'),
+    (r'synap|dendrit|axon|neuron projection|growth cone|perikaryon', 'synapse'),
+    (r'cilium|cilia|flagell|axoneme|basal body', 'cilium'),
+    (r'vesicle|secretory granule|melanosome|acrosome|zymogen|dense core|phagosome|autophagosome', 'vesicle'),
+    (r'centrosome|centriole|microtubule organizing|spindle|midbody', 'centro'),
+    (r'cytoskeleton|microtubule|actin|filament|myofibril|sarcomere|z disc|stress fiber|cell cortex|lamellipodium|filopodium|intermediate filament', 'cytosk'),
+    (r'ribosom|polysom', 'ribosome'),
+    (r'junction|desmosom|focal adhesion|adherens|tight junction', 'junction'),
+    (r'extracellular matrix|basement membrane|collagen trimer', 'ecm'),
+    (r'secreted|extracellular space|extracellular region', 'secreted'),
+    (r'cell membrane|plasma membrane|cell surface|apical|basolateral|sarcolemma|membrane raft|cell projection|microvillus|brush border|ruffle', 'pm'),
+    (r'cytoplasm|cytosol|perinuclear|p-body|stress granule', 'cyto'),
+]
+GO_PRIORITY = ['mito_im', 'mito_mx', 'mito_om', 'mito', 'nucleolus', 'chromatin', 'speckle', 'nenv', 'er', 'golgi', 'lyso',
+               'perox', 'lipid', 'endo', 'synapse', 'cilium', 'centro', 'ribosome', 'junction', 'ecm', 'secreted', 'vesicle',
+               'cytosk', 'nucleus', 'pm', 'cyto']
+
+def map_term(t):
+    t = t.lower()
+    if 'extracellular exosome' in t or 'extracellular vesicle' in t: return None
+    for rx, reg in LOC_RULES:
+        if re.search(rx, t): return reg
+    return None
+
+def locations(sub, gocc):
+    regs = []
+    s = clean(sub)
+    s = re.sub(r'Note=.*?(?=\[Isoform|$)', '', s)
+    for t in re.split(r'[.;,]', s):
+        t = re.sub(r'\[[^\]]*\]:', '', t).strip()
+        if not t or re.search(r'pass|anchor|peripheral|side$|lumenal|^membrane$', t, re.I): continue
+        reg = map_term(t)
+        if reg and reg not in regs: regs.append(reg)
+    if not regs:
+        found = set()
+        for t in gocc.split(';'):
+            reg = map_term(re.sub(r'\[GO:\d+\]', '', t))
+            if reg: found.add(reg)
+        regs = [r for r in GO_PRIORITY if r in found][:2]
+    if not regs and re.search(r'^Membrane|; Membrane', clean(sub)): regs = ['pm']
+    # refine: generic 'mito' when a specific mito compartment is present
+    if 'mito' in regs and any(r.startswith('mito_') for r in regs): regs.remove('mito')
+    if 'nucleus' in regs and any(r in regs for r in ('nucleolus', 'chromatin', 'speckle', 'nenv')) and regs[0] != 'nucleus': regs.remove('nucleus')
+    return regs[:3]
+
+# ───────── molecular class ─────────
+def mclass(r):
+    name, fam = r[2].lower(), r[8].lower()
+    cc, bp, mf = r[5].lower(), r[6].lower(), r[7].lower()
+    fn = r[3]
+    if 'olfactory receptor' in name: return 'olfactory'
+    if re.search(r'respiratory chain complex|proton-transporting atp synthase complex|cytochrome c oxidase', cc) or 'mitochondrial electron transport' in bp: return 'oxphos'
+    if 'structural constituent of ribosome' in mf: return 'ribo'
+    if re.search(r'^histone h[1-4]|^histone h2a|^histone h2b|^histone h3|^histone h4|^histone macro', name): return 'histone'
+    if re.search(r'histone [^;\[]*(methyltransferase|acetyltransferase|deacetylase|demethylase|deacylase)[^;\[]* activity|dna \(cytosine-5-\)-methyltransferase activity|methyl-cpg binding|5-methylcytosine|atp-dependent chromatin remodeler activity', mf) or re.search(r'histone-lysine n-methyltransferase|histone deacetylase|histone acetyltransferase|lysine-specific demethylase', name): return 'epigenetic'
+    if re.search(r'dna-binding transcription (factor|activator|repressor) activity', mf): return 'tf'
+    if re.search(r'hormone activity|cytokine activity|growth factor activity|chemokine activity', mf): return 'signal'
+    if 'channel activity' in mf: return 'channel'
+    if re.search(r'transmembrane transporter activity|symporter activity|antiporter activity|uniporter activity', mf) or 'solute carrier' in fam: return 'transporter'
+    if re.search(r'receptor activity', mf) and re.search(r'membrane|cell surface', cc): return 'receptor'
+    if re.search(r'protein (serine/threonine |serine |threonine |tyrosine )?kinase activity|protein serine/threonine/tyrosine kinase activity', mf): return 'kinase'
+    if re.search(r'protein (serine/threonine |tyrosine )?phosphatase activity|phosphoprotein phosphatase activity', mf): return 'phosphatase'
+    if re.search(r'dna repair|double-strand break repair|mismatch repair|nucleotide-excision repair|base-excision repair', bp) and re.search(r'dna', mf): return 'dnarepair'
+    if re.search(r'^(actin|tubulin|keratin|myosin|vimentin|desmin|spectrin|filamin)', name) or 'structural constituent of cytoskeleton' in mf: return 'structural'
+    if re.search(r'ubiquitin(-protein| protein) (transferase|ligase) activity|protein folding chaperone|unfolded protein binding', mf) or re.search(r'proteasome (core|regulatory)', cc) or re.search(r'^(heat shock|proteasome subunit|e3 ubiquitin)', name): return 'proteostasis'
+    if re.search(r'extracellular matrix structural constituent', mf) or re.search(r'collagen alpha', name): return 'ecm'
+    if re.search(r'antigen binding|mhc class|complement component|immunoglobulin', mf + ' ' + name): return 'immune'
+    if re.search(r'mrna splicing|spliceosom', bp + ' ' + cc) or re.search(r'mrna binding', mf): return 'rna'
+    if r[9] or re.search(r'(ase) activity', mf): return 'enzyme'
+    if re.search(r'structural molecule activity|motor activity|actin filament binding|microtubule binding|structural constituent of cytoskeleton', mf): return 'structural'
+    if re.search(r'cell adhesion', bp) and re.search(r'membrane', cc): return 'adhesion'
+    if not clean(fn) or re.search(r'^(uncharacterized|putative)', name): return 'unknown'
+    return 'protein'
+
+# ───────── hallmarks of ageing (López-Otín et al. 2023) ─────────
+HALLMARKS = [
+    ('Genomic instability', r'dna repair|double-strand break|mismatch repair|nucleotide-excision|base-excision|dna damage response|dna damage checkpoint'),
+    ('Telomere attrition', r'telomer'),
+    ('Epigenetic alterations', r'dna methylation|histone [^;]*(methyl|acetyl|deacetyl|demethyl)|chromatin remodeling|heterochromatin (formation|organization)|dna \(cytosine-5-\)-methyltransferase'),
+    ('Loss of proteostasis', r'protein folding|proteasom|unfolded protein|chaperone|endoplasmic reticulum-associated|ubiquitin-dependent protein catabolic'),
+    ('Disabled macroautophagy', r'autophag|mitophagy|autophagosome'),
+    ('Deregulated nutrient sensing', r'insulin receptor signaling|tor signaling|torc1|torc2|insulin-like growth factor|cellular response to insulin|amino acid starvation|cellular response to nutrient|amp-activated protein kinase|glucose homeostasis'),
+    ('Mitochondrial dysfunction', r'mitochondrial (respiratory|electron transport|translation|dna|genome|membrane organization|fission|fusion)|oxidative phosphorylation|atp synthesis coupled|respiratory chain complex|proton motive force|proton-transporting atp synthase|mitochondrial nucleoid'),
+    ('Cellular senescence', r'senescence'),
+    ('Stem cell exhaustion', r'stem cell population maintenance|stem cell differentiation|stem cell proliferation|somatic stem cell|hematopoietic stem cell'),
+    ('Altered intercellular communication', r'hormone activity|cytokine activity|growth factor activity|chemokine activity'),
+    ('Chronic inflammation', r'inflammatory response|inflammasome|nf-kappab|interleukin-1 beta|interleukin-6 production|tumor necrosis factor production'),
+    ('Dysbiosis', r'defense response to (gram-|bacterium|gram-positive|gram-negative)|antimicrobial humoral|antibacterial'),
+]
+def hallmark_mask(r):
+    text = (r[5] + ' ' + r[6] + ' ' + r[7]).lower()
+    m = 0
+    for i, (_, rx) in enumerate(HALLMARKS):
+        if re.search(rx, text): m |= 1 << i
+    return m
+
+# ───────── genomic context ─────────
+by_chr = collections.defaultdict(list)
+for i, g in enumerate(G): by_chr[g[2]].append(i)
+sym_idx = {}
+for i, g in enumerate(G): sym_idx.setdefault(g[0], i)
+pc_by_chr = {c: [i for i in idx if G[i][6] == 'pc'] for c, idx in by_chr.items()}
+pc_starts = {c: [G[i][3] for i in v] for c, v in pc_by_chr.items()}
+
+def neighbours(i):
+    g = G[i]; c = g[2]; L = pc_by_chr.get(c, []); S = pc_starts.get(c, [])
+    k = bisect.bisect_left(S, g[3])
+    left = right = None
+    j = k - 1
+    while j >= 0 and left is None:
+        if G[L[j]][4] < g[3]: left = L[j]
+        j -= 1
+    j = k
+    while j < len(L) and right is None:
+        if G[L[j]][3] > g[4]: right = L[j]
+        j += 1
+    out = []
+    for n in (left, right):
+        if n is not None:
+            d = (g[3] - G[n][4]) if n == left else (G[n][3] - g[4])
+            out.append([G[n][0], int(d)])
+    return out
+
+def overlapping(i, pred):
+    g = G[i]; res = []
+    for j in by_chr[g[2]]:
+        h = G[j]
+        if j != i and h[3] <= g[4] and h[4] >= g[3] and pred(h): res.append(j)
+    return res
+
+def containing_host(i):
+    g = G[i]; best = None
+    for j in by_chr[g[2]]:
+        h = G[j]
+        if j == i or h[6] not in ('pc', 'lnc'): continue
+        if h[3] <= g[3] and h[4] >= g[4]:
+            score = (0 if h[5] == g[5] else 1, h[4] - h[3])
+            if best is None or score < best[0]: best = (score, j)
+    return best[1] if best else None
+
+def pname(sym):
+    r = uni_for(sym.replace('_PAR_Y', ''))
+    return short_name(r[2]) if r else ''
+
+def mir_family(sym):
+    m = re.match(r'^MIRLET7([A-I])(\d*)$', sym)
+    if m: return 'let-7' + m.group(1).lower()
+    m = re.match(r'^MIR(\d+)([A-Z]?)(\d*)(-\d+)?$', sym)
+    if m: return 'miR-' + m.group(1) + m.group(2).lower()
+    return sym
+
+# ───────── build ─────────
+recs = []
+stats = collections.Counter()
+for i, g in enumerate(G):
+    sym, ensg, c, st, en, strand, grp, bt, desc = g
+    rec = {}
+    if grp == 'pc':
+        r = uni_at(i)
+        if r:
+            rec['k'] = mclass(r)
+            rec['n'] = short_name(r[2])
+            s = summary(r[3]);  rec['s'] = s if s else ''
+            L = locations(r[4], r[5]) or ['cyto']
+            k = rec['k']
+            if k in ('tf', 'histone', 'epigenetic') and L[0] == 'nucleus': L[0] = 'chromatin'
+            if k == 'ribo': L = ['mito_mx'] if any(x.startswith('mito') for x in L) else ['ribosome', 'cyto']
+            if k == 'oxphos' and 'mito_im' not in L: L = ['mito_im'] + [x for x in L if not x.startswith('mito')][:1]
+            rec['l'] = list(dict.fromkeys(L))
+            rx = reaction(r[9]);  pw = pathway(r[10]); ds = diseases(r[11])
+            if rx: rec['rx'] = rx
+            if pw: rec['pw'] = pw
+            if ds: rec['d'] = ds
+            if r[8]:
+                fam = re.sub(r'\s*\(TC [^)]*\)', '', clean(r[8]).split(';')[0]).strip().rstrip('.')
+                rec['fam'] = fam[:90]
+            rec['u'] = r[0]
+            rec['h'] = hallmark_mask(r)
+            stats['pc_uniprot'] += 1
+        else:
+            rec['k'] = 'nodata'; rec['l'] = ['cyto']; rec['h'] = 0
+            stats['pc_nodata'] += 1
+    elif grp == 'lnc':
+        m = re.match(r'^(.+?)-(AS|IT|OT|DT)(\d*)$', sym)
+        rel = None; partner = None
+        if m and m.group(1) in sym_idx:
+            partner = m.group(1); rel = {'AS': 'antisense', 'IT': 'intronic', 'OT': 'overlapping', 'DT': 'divergent'}[m.group(2)]
+        elif re.match(r'^SNHG\d+', sym): rel = 'snohost'
+        elif re.match(r'^MIR\d+.*HG$', sym) or sym.endswith('HG') and sym.startswith('MIR'): rel = 'mirhost'
+        else:
+            ov = overlapping(i, lambda h: h[6] == 'pc' and h[5] != strand)
+            if ov: partner = G[ov[0]][0]; rel = 'antisense'
+            elif sym.startswith('LINC'): rel = 'intergenic'
+            else: rel = 'lnc'
+        rec['k'] = 'lnc_' + rel
+        if partner: rec['pa'] = partner; pn = pname(partner); rec['pn'] = pn if pn else ''
+        rec['nb'] = neighbours(i)
+        rec['l'] = ['nucleus']
+        if rel in ('snohost', 'mirhost'):
+            kids = [G[j][0] for j in overlapping(i, lambda h: h[6] in ('mir', 'sno'))][:6]
+            if kids: rec['kids'] = kids
+        if str(i) in EX['src']: rec['pg'] = EX['src'][str(i)]
+        rec['h'] = 0
+        stats['lnc_' + rel] += 1
+    elif grp == 'mir':
+        rec['k'] = 'mir'
+        rec['fm'] = mir_family(sym)
+        host = containing_host(i)
+        if host is not None:
+            rec['ho'] = G[host][0]; rec['hos'] = 'same' if G[host][5] == strand else 'opposite'
+            hp = pname(G[host][0])
+            if hp: rec['hon'] = hp
+        mates = [G[j][0] for j in by_chr[c] if j != i and G[j][6] == 'mir' and abs(G[j][3] - st) < 10000]
+        if mates: rec['cl'] = mates[:6]
+        rec['l'] = ['cyto']; rec['h'] = 0
+        stats['mir'] += 1
+    elif grp == 'sno':
+        if bt == 'snoRNA':
+            rec['k'] = 'sno_cd' if re.match(r'^SNORD', sym) else 'sno_haca' if re.match(r'^SNORA', sym) else 'sno_other'
+            rec['l'] = ['nucleolus']
+        elif bt == 'scaRNA': rec['k'] = 'scarna'; rec['l'] = ['speckle']
+        elif bt == 'Mt_tRNA': rec['k'] = 'mt_trna'; rec['l'] = ['mito_mx']
+        elif bt == 'Mt_rRNA': rec['k'] = 'mt_rrna'; rec['l'] = ['mito_mx']
+        elif bt == 'rRNA': rec['k'] = 'rrna'; rec['l'] = ['nucleolus', 'ribosome']
+        elif bt == 'vault_RNA': rec['k'] = 'vault'; rec['l'] = ['cyto']
+        elif bt == 'snRNA':
+            u = '7sk' if sym == 'RN7SK' else 'u7' if sym.startswith('RNU7') else (re.match(r'^RNV?U(\d+ATAC|\d+)', sym) or [0, ''])[1]; rec['k'] = 'snrna'; rec['un'] = u; rec['l'] = ['nucleus'] if u in ('7sk', 'u7') else ['speckle']
+        elif bt == 'misc_RNA': rec['k'] = 'yrna' if sym.startswith('RNY') else '7sl' if sym.startswith('RN7SL') else 'nron'; rec['l'] = ['cyto']
+        elif bt == 'sRNA': rec['k'] = 'srna'; rec['l'] = ['cyto']
+        else: rec['k'] = 'ribozyme'; rec['l'] = ['nucleolus']
+        host = containing_host(i)
+        if host is not None: rec['ho'] = G[host][0]
+        rec['h'] = 0
+        stats[rec['k']] += 1
+    elif grp == 'pse':
+        n = NOTES.get(sym) or NOTES[EX['old'][str(i)]]; rec['k'] = 'pse'; rec['pm'] = EX['pmid'][str(i)]; rec['say'] = n[1]; rec['l'] = ['cyto'] if sym not in ('PPP1R26P1',) else ['nucleus']; rec['h'] = 0
+        if n[0] in sym_idx: rec['par'] = n[0]; q = pname(n[0]); rec['parn'] = q
+        host = containing_host(i)
+        if host is not None: rec['ho'] = G[host][0]
+        stats['pse'] += 1
+    elif grp == 'igtr':
+        m = re.match(r'^(IG|TR)_([A-Z])_gene', bt)
+        rec['k'] = 'igtr'; rec['seg'] = m.group(2) if m else ''
+        rec['ch'] = sym[:3]
+        rec['l'] = ['pm', 'secreted'] if sym.startswith('IG') else ['pm']
+        rec['h'] = 0
+        stats['igtr'] += 1
+    cur = CUR.get(sym)
+    if cur:
+        rec['cur'] = cur
+        if 'loc' in cur: rec['l'] = cur['loc']
+        if 'hm' in cur:
+            m = 0
+            for x in cur['hm']: m |= 1 << x
+            rec['h'] = rec.get('h', 0) | m
+        stats['curated'] += 1
+    recs.append(rec)
+
+missing = [s for s in CUR if s not in sym_idx]
+if missing: print('CURATED NOT IN PANEL:', missing)
+
+os.makedirs(os.path.join(OUT, 'cards'), exist_ok=True)
+for c, idx in by_chr.items():
+    with open(os.path.join(OUT, 'cards', f'{c}.json'), 'w') as f:
+        json.dump([recs[i] for i in idx], f, separators=(',', ':'), ensure_ascii=False)
+with open(os.path.join(OUT, 'genes.json'), 'w') as f:
+    f.write('[\n' + ',\n'.join(json.dumps(g + [recs[i].get('h', 0), 1 if 'cur' in recs[i] else 0], separators=(',', ':'), ensure_ascii=False) for i, g in enumerate(G)) + '\n]\n')
+json.dump([h[0] for h in HALLMARKS], open(os.path.join(OUT, 'hallmarks.json'), 'w'))
+print(dict(stats)); print('UniProt matched by', dict(how))
+hm = collections.Counter()
+for r in recs:
+    for b in range(12):
+        if r.get('h', 0) >> b & 1: hm[HALLMARKS[b][0]] += 1
+print(dict(hm))
+cls = collections.Counter(r.get('k') for r in recs); print(cls.most_common())
+loc = collections.Counter(r['l'][0] for r in recs if r.get('l')); print(loc.most_common())
