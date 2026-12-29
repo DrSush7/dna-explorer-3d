@@ -1,0 +1,57 @@
+# Gets the repository ready for a fixed, citable copy on Zenodo: .zenodo.json, CITATION.cff, LICENSE (our own code) and SHA256SUMS.txt.
+# usage: zenodo.py <repository folder> <version, e.g. 1.0.0> <date YYYY-MM-DD> "Family, Given|affiliation|ORCID" ["Family, Given|…" …]      affiliation and ORCID may stay empty
+# Then: commit, push, and make a GitHub release v<version>. Zenodo archives it by itself once its switch for the repository is on. A published record cannot be taken back.
+import sys,json,os,re,hashlib,html
+if len(sys.argv)<5: sys.exit(__doc__ or 'usage: zenodo.py <repo> <version> <date> "Family, Given|affiliation|ORCID" …')
+R,V,D=sys.argv[1].rstrip('/')+'/',sys.argv[2],sys.argv[3]; P=[]
+assert re.fullmatch(r'\d+\.\d+\.\d+',V) and re.fullmatch(r'\d{4}-\d\d-\d\d',D)
+def orcid_ok(o):
+    t=0; q=o.replace('-','')
+    for ch in q[:-1]: t=(t+int(ch))*2
+    r=(12-t%11)%11; return len(q)==16 and q[-1]==('X' if r==10 else str(r))
+for a in sys.argv[4:]:
+    n,af,o=(a.split('|')+['',''])[:3]; assert re.fullmatch(r"[^,|]+, [^,|]+",n.strip()),f'"Family, Given" wanted: {n}'; assert not o or orcid_ok(o),f'not a valid ORCID: {o}'; P.append((n.strip(),af.strip(),o.strip()))
+SITE='https://dna-explorer-3d.pages.dev/'; REPO='https://github.com/DrSush7/dna-explorer-3d'
+SRC=[('GENCODE release 50 genes and exons',None),('GRCh38 letters (GenBank GCA_000001405.15), T2T-CHM13v2.0 for the telomeres',None),('ClinVar, 21 December 2026',None),('NHGRI-EBI GWAS Catalog, December 2026',None),('UniProtKB 2026_04 (CC BY 4.0)',None),
+ ('Human Methylation Atlas, GSE186458 (CC BY 4.0)','10.1038/s41586-022-05580-6'),('blood methylation and age, GSE40279','10.1016/j.molcel.2012.10.016'),('GTEx methylation arrays, GSE213478','10.1038/s41588-022-01248-z'),('stem cells and tissues, GSE31848','10.1016/j.stem.2012.02.013'),('blood stem and progenitor cells, GSE63409 (CC BY 4.0)','10.1038/ncomms9489'),('blood cell RNA, GSE74246','10.1038/ng.3646'),('embryonic and induced stem cell RNA, GSE73211','10.1038/nbt.3388'),
+ ('UniBind 2021 (CC BY 4.0)','10.1186/s12864-021-07760-6'),('ENCODE registry of cCREs V4','10.1038/s41586-025-09909-9'),('ENCODE-rE2G','10.1038/s41586-026-10781-4'),('Hi-C subcompartments, GSE63525','10.1016/j.cell.2014.11.021'),('telomere lengths','10.1038/s41467-026-71172-x'),('AlphaGenome Variant Impact scores (AlphaGenome output terms)','10.64898/2026.09.16.26363192')]
+desc=('<p>DNA Explorer 3D shows the human genome (GRCh38) in 3D in a web browser, from the set of chromosomes down to the atoms of a base pair: 58,487 genes with their exons and introns, disease mutations, methylation with age and in sorted cell types, stem cells and tissue, transcription factor sites, enhancers with their predicted genes, and telomeres. A gene, a region, a band, an rs number or a CpG number can be searched, and what is known there can be downloaded as tables and FASTA.</p>'
+ f'<p>This record holds the complete page with all its data files and source code, as published at <a href="{SITE}">{SITE}</a>. It needs no server program: unpack it, run <code>python3 -m http.server</code> in the folder and open http://localhost:8000. How every data file was made and checked is described in <code>source/README.md</code>; <code>SHA256SUMS.txt</code> lists a checksum for every file.</p>'
+ '<p><b>Licence.</b> The code of this project is under the MIT licence (LICENSE). The data come from the sources below and keep their own terms, listed in <code>source/README.md</code> under “Terms for reuse”. In particular, the AlphaGenome Variant Impact scores are subject to the AlphaGenome Output Terms of Use.</p>'
+ '<p>For research and data visualization, not for diagnosis. Enhancer–gene links, DNA bends, variant impact scores and the 3D fold are predictions or simulations and are marked as such on the page.</p>'
+ '<p><b>Sources.</b> '+'; '.join(html.escape(n)+(f' (<a href="https://doi.org/{d}">{d}</a>)' if d else '') for n,d in SRC)+'.</p>')
+Z={'title':'DNA Explorer 3D: the human genome in 3D, from chromosomes to single letters','upload_type':'software','version':V,'publication_date':D,'creators':[{k:v for k,v in (('name',n),('affiliation',a),('orcid',o)) if v} for n,a,o in P],'description':desc,'access_right':'open','license':'other-open','language':'eng',
+ 'keywords':['human genome','GRCh38','genome visualization','3D visualization','DNA methylation','epigenetic ageing','transcription factors','enhancers','ClinVar','telomeres','WebGL'],
+ 'related_identifiers':[{'identifier':SITE,'relation':'isIdenticalTo','resource_type':'software'}]+[{'identifier':d,'relation':'isDerivedFrom','resource_type':'dataset' if 'AlphaGenome' in n else 'publication-article'} for n,d in SRC if d]}
+json.dump(Z,open(R+'.zenodo.json','w'),ensure_ascii=False,indent=2)
+y=lambda s: json.dumps(s,ensure_ascii=False)
+open(R+'CITATION.cff','w').write('\n'.join(['cff-version: 1.2.0','message: "If you use DNA Explorer 3D, please cite it as below, and the sources of the data you use."','type: software',f'title: {y(Z["title"])}',f'version: {y(V)}',f'date-released: {y(D)}',f'url: {y(SITE)}',f'repository-code: {y(REPO)}','license: MIT','authors:']+[l for n,a,o in P for l in [f'  - family-names: {y(n.split(", ")[0])}',f'    given-names: {y(n.split(", ")[1])}']+([f'    affiliation: {y(a)}'] if a else [])+([f'    orcid: {y("https://orcid.org/"+o)}'] if o else [])]+['keywords:']+[f'  - {y(k)}' for k in Z['keywords']])+'\n')
+own=', '.join(f'{n.split(", ")[1]} {n.split(", ")[0]}' for n,_,_ in P)
+open(R+'LICENSE','w').write(f'''MIT License
+
+Copyright (c) {D[:4]} {own}
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+---
+This licence covers the code of this project: app.js without the three.js library in it (MIT, its own authors), index.html, and the files
+under source/. The data files are not covered: they come from the sources named in source/README.md and keep the terms given there.
+''')
+F=sorted(os.path.relpath(os.path.join(r,x),R) for r,ds,fs in os.walk(R) if '/.git' not in r+'/' or r.endswith('/') and '.git/' not in r for x in fs if x!='SHA256SUMS.txt'); F=[f for f in F if not f.startswith('.git/')]
+open(R+'SHA256SUMS.txt','w').write(''.join(f"{hashlib.sha256(open(R+f,'rb').read()).hexdigest()}  {f}\n" for f in F)); print(len(F),'files in SHA256SUMS.txt; authors:',own)
