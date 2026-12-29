@@ -271,5 +271,8 @@ None of this is legal advice. Every source is named on the page and in each down
 - Epigenetic clocks: DunedinPACE is for research use, commercial use only through TruDiagnostic (its GitHub page); Horvath's clock and PhenoAge have been licensed to companies. So meth/*.json holds each CpG's direction (1 or -1) and no weights, and nobody can compute a score from this page.
 - T2T-CHM13: public domain. Roadmap Epigenomics: free to use and publish. AlphaGenome Variant Impact: see mutations/avi.md. UniBind, JASPAR, UniProt: CC BY 4.0. ENCODE: free to use, cite. ClinVar: name the source, not for diagnosis.
 
+## A site of its own
+`blob.js` is the only place that asks for the large files: `/_blob/<id>` on claude.ai, or the folder that index.html names in `window.DATA_DIR`. `test/site.py` (in tests.bin) puts the whole site together (1,525 files, 1.29 GB; every file checked against the checksum of the published version), with an index.html for a normal web server; `test/t_site.py` opens it on a plain server in a sub-folder. It needs no server program and no key.
+
 ## Replaced scripts
 `before_gencode.txt` (in tests.bin) holds, one after another (and at its end the first version of the ageing fits), the scripts of the versions before 27 Dec 2026 that `gencode/` replaces (gene list, names, exons, cards, sequences, introns, bends, CpG islands, reference methylation).

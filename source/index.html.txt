@@ -297,7 +297,9 @@ body:not([data-level="3"]) .nbrhint{display:none!important}
 #intro{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;z-index:10;pointer-events:none;transition:opacity .8s}
 #intro.gone{opacity:0}
 #intro.gone .box{pointer-events:none;visibility:hidden;transition:visibility 0s .8s}
-#intro .box{pointer-events:auto;max-width:520px;padding:30px 32px;text-align:center}
+#intro .box{pointer-events:auto;box-sizing:border-box;width:calc(100% - 32px);max-width:640px;max-height:calc(100vh - 32px);max-height:calc(100dvh - 32px);display:flex;flex-direction:column;padding:0;text-align:center;overflow:hidden;background:rgba(4,17,38,.93)}
+#intro .inbody{flex:1 1 auto;min-height:0;overflow:hidden auto;scrollbar-width:thin;padding:28px 32px 2px}
+#intro .infoot{flex:none;padding:14px 32px 18px;border-top:1px solid var(--line)}
 #intro h2{margin:0;font:700 40px/1.05 var(--display);letter-spacing:-.02em}
 #intro h2 span{color:var(--cyan)}
 #intro p{margin:12px 0 0;color:var(--dim);font-size:14.5px;line-height:1.55}
@@ -410,7 +412,7 @@ pre.dna.pseqpre{position:relative;max-height:300px;white-space:normal}
 #searchbtn{flex:none;width:34px;height:34px;border-radius:10px;border:1px solid var(--line);background:var(--glass);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);cursor:pointer;display:grid;place-items:center}
 #helpbtn{flex:none;width:34px;height:34px;border-radius:10px;border:1px solid var(--line);background:var(--glass);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);cursor:pointer;font:700 15px var(--display);color:#cfe6ff}
 #helpbtn:hover{border-color:rgba(140,200,255,.45);background:rgba(20,60,110,.6)}
-#intro .intronote{margin:14px 0 0;font-size:12px;color:var(--faint)}
+#intro .intronote{margin:10px 0 0;font-size:12px;color:var(--faint)}
 #searchbtn:hover,body.searching #searchbtn{border-color:rgba(140,200,255,.45);background:rgba(20,60,110,.6)}
 #backbtn{width:34px;height:34px;border-radius:10px;border:1px solid var(--line);background:var(--glass);backdrop-filter:blur(12px);cursor:pointer;font-size:16px}
 #crumbs{display:flex;align-items:center;gap:4px;padding:5px 8px;border-radius:12px;background:var(--glass);backdrop-filter:blur(12px);border:1px solid var(--line);white-space:nowrap;overflow:auto;scrollbar-width:none}
@@ -909,12 +911,14 @@ body[data-level="7"] #telobar{display:flex}body[data-level="7"] #lvhint{display:
 
 <div id="intro">
   <div class="box glass">
+    <div class="inbody" tabindex="0">
     <h2>Zoom into the <span>human genome</span></h2>
     <p>Seven levels deep: the full set of chromosomes → one chromosome → the DNA strand with every gene in order → a single gene’s anatomy → its exons and introns, promoter, UTRs and terminator → any one exon or intron in 3D, base by base → the atoms, base pair joined to base pair, with the amino acids they stand for. Each level has a window explaining what you’re looking at. On a gene, turn on <b>Methylation and age</b> and drag the slider from 20 to 100 to see which CpGs change, in nine tissues; or turn on <b>Disease mutations</b>, pick one, and watch its letters and the protein change; or turn on <b>Transcription factors</b> to see which proteins attach where, and watch one find its place. On a chromosome, choose <b>Genes inside</b> to see every gene on its loop of DNA, or click <b>Telomere</b> to see its very tip shorten with age.</p>
     <p>Search any place, such as chr7:156,791,000, 8q24 or rs6025, to see what is known there. Every gene and region can be downloaded as tables and letters, with sources.</p>
     <div class="keys"><span><kbd>click</kbd> zoom in</span><span><kbd>Esc</kbd> zoom out</span><span><kbd>/</kbd> search a gene, a place, a band, an rs or cg number</span><span><kbd>drag</kbd> turn a chromosome, the DNA strand or a gene</span><span><kbd>scroll</kbd> zoom a chromosome · travel along the strand</span><span><kbd>click</kbd> a strand in the distance to swim across to it</span><span><kbd>Ctrl</kbd>+<kbd>scroll</kbd> zoom the strand</span><span><kbd>scroll</kbd> on a gene to zoom along it and see every bend</span><span><kbd>click</kbd> an exon or intron to read its DNA in 3D</span><span><kbd>1</kbd>–<kbd>5</kbd> expression level</span><span><b>Patient overlay</b> colours every gene by a DEG results table</span></div>
-    <button id="go">Start exploring</button>
-    <p class="intronote">Shown on your first visit — reopen it any time with <b>?</b> at the top.</p>
+    </div>
+    <div class="infoot"><button id="go">Start exploring</button>
+    <p class="intronote">Shown on your first visit — reopen it any time with <b>?</b> at the top.</p></div>
   </div>
 </div>
 
