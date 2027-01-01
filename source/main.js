@@ -667,7 +667,7 @@ const methReady = new Map();
 // Histone marks as chromatin states: Roadmap Epigenomics 15-state ChromHMM (5 core histone marks) for GM12878 (E116), the
 // hg38 lift — the same cell line as the Hi-C fold. cstate/{c}.json (base64 of): varint n, then n × [gap from previous end][length] varints
 // + state byte; quiescent stretches are left out. Drawn as a soft glow round the strand, coloured by state group.
-const NUC_PROM = 'This DNA is wound on nucleosomes — 147 bp wrapped about 1.65 times round a core of eight histones (two each of H2A, H2B, H3 and H4), one every ~190 bp. At an active promoter the ~150 bp just upstream of the start is kept free of them, so transcription factors and RNA polymerase can bind; the −1 nucleosome sits just upstream of that gap and the +1 nucleosome just past the start, inside the gene. Further upstream the spacing holds but the positions blur. Drawn as the genome-wide average layout (Schones et al. 2008; Valouev et al. 2011), not measured for this gene; silent promoters are usually more tightly packed.';
+const NUC_PROM = 'This DNA is wound on nucleosomes — 147 bp wrapped about 1.65 times round a core of eight histones (two each of H2A, H2B, H3 and H4), one every ~190 bp. At an active promoter about 150 bp around the start are free of them, so transcription factors and RNA polymerase can bind. The +1 nucleosome begins about 40 bp past the start, inside the gene, and the −1 nucleosome sits just before the gap. Further upstream the spacing holds but the positions blur. Drawn from genome-wide averages in human T cells and granulocytes (Schones et al. 2008; Valouev et al. 2011), not measured for this gene. Silent promoters show neither the gap nor the regular rows.';
 const NUC_TERM = 'Past the gene’s end the DNA is wound on nucleosomes too — 147 bp wrapped about 1.65 times round a core of eight histones, one every ~190 bp. Their exact positions here vary more from cell to cell, so they are drawn at typical spacing only, not measured for this gene.';
 const CS_GROUPS = [
   { n: 'Active promoter', m: 'H3K4me3', c: '#3ddc84' }, { n: 'Transcribed', m: 'H3K36me3', c: '#2fd3c0' },
@@ -1666,10 +1666,10 @@ const hudChr = document.getElementById('hud-chr'), hudPos = document.getElementB
 // go: { g: gene to aim at, at: bp to aim at (default: the gene's start), back: units the camera stops short }
 // genes whose DNA has experimentally mapped intrinsic bends (curved without any protein bound)
 const CURVED = {
-  MYC: 'Gel-mobility mapping found 12 intrinsic bend sites across MYC, roughly every 700 bp (Ohki et al. 1998, Nucleic Acids Res.), and curved stretches just upstream of its P1 promoter (Kumar & Leffak 1989, Nucleic Acids Res.).',
+  MYC: 'Gel-mobility mapping found 12 intrinsic bend sites across MYC, roughly every 700 bp but less regular in its exons (Ohki et al. 1998, Nucleic Acids Res.). Before the gene, two curved stretches lie about 450 to 1,700 bases upstream of its P1 promoter; the 400 bases next to the promoter are unusually straight (Kumar & Leffak 1989, Nucleic Acids Res.).',
   HBB: 'Intrinsic bend sites recur about every 680 bp through the ε- and β-globin gene region; 5 were mapped around this gene (Wada-Kiyama & Kiyama 1996, DNA Res.). The authors suggest that such sites may help place nucleosomes rather than fold the DNA.',
   HBE1: 'Intrinsic bend sites recur about every 680 bp through the ε- and β-globin gene region; 10 were mapped around this gene (Wada-Kiyama & Kiyama 1996, DNA Res.). The authors suggest that such sites may help place nucleosomes rather than fold the DNA.',
-  IGHM: 'Eleven intrinsic bend sites, about 650 bp apart, were mapped in the immunoglobulin μ locus; their spacing survives the MYC–IGH rearrangements of Burkitt lymphoma cell lines (Ohki et al. 1998, Nucleic Acids Res.).',
+  IGHM: 'Eleven intrinsic bend sites, about 650 bp apart, were mapped in the immunoglobulin μ locus; the row of sites runs on across the MYC–IGH rearrangements of three lymphoma cell lines (Ohki et al. 1998, Nucleic Acids Res.).',
 };
 const BEND_INFO = 'Every base-pair step tilts the helix a little, by its own roll and tilt, and turns it by its own twist (the wedge model of Bolshoy, McNamara, Harrington & Trifonov 1991, PNAS; values as tabulated by Goodsell & Dickerson 1994). Steps that recur once per helical turn (~10.5 bp) add up — AA/TT steps in A-tracts most of all — and the DNA curves with no protein bound; out of phase, they cancel. The helix here is laid along that model’s path using this stretch’s real sequence; each pink V marks a predicted bend of 25° or more within 31 bp and is opened to that angle.';
 // full stretch drawn at level 4 (promoter … termination region): for the genes above, the model run on their bundled sequence;
@@ -2333,7 +2333,7 @@ function methHTML(gi, st, me) {
     <div class="agebox4"></div><div class="mrefbox4"></div>
     ${isl.length ? `<div class="islist">${isl.map((x) => `<span><i></i>${fmt(x[1] - x[0] + 1)} island ${islWhere(x)}</span>`).join('')}</div>` : ''}
     ${cg.length ? `<h4>Epigenetic clock sites <span class="badge">${cg.length}</span></h4>
-      <p class="mnote">CpGs whose methylation level, measured across thousands of people, is used to estimate age. ↑ means higher methylation here pushes that clock’s estimate up, ↓ means it pushes it down.</p>
+      <p class="mnote">CpGs whose methylation level, measured across thousands of people, is used to estimate age, or, for DunedinPACE, how fast a person is ageing. ↑ means higher methylation here pushes that clock’s estimate up, ↓ means it pushes it down.</p>
       ${cg.map((c, j) => `<button class="cgrow" data-j="${j}"><b>${c[0]}</b><span>${esc(cpgWhere(c[1], gi, st, c[4]))}</span><div>${weightsHTML(c[3])}</div></button>`).join('')}` : ''}
     <p class="msource">CpG islands: UCSC islands touched by the Illumina 450K and EPIC arrays, hg38 annotation (Zhou lab). Clock sites and directions: published models, via biolearn. No age can be worked out here: the models’ weights are left out, because some are licensed.</p></div>`;
 }

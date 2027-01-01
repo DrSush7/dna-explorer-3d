@@ -287,5 +287,8 @@ claude.ai has no room for it, so all of this hangs on `ALL` in letters.js, which
 ## A site of its own
 `blob.js` is the only place that asks for the large files: `/_blob/<id>` on claude.ai, or the folder that index.html names in `window.DATA_DIR`. `test/site.py` (in tests.bin; `page.py` for index.html and the code alone) puts the whole site together (1,660 files, 1.56 GB; every file checked against the checksum of the published version), with an index.html for a normal web server; `test/t_site.py` opens it on a plain server in a sub-folder. It needs no server program and no key.
 
+## Claims on the page against their papers (2 January 2027)
+Every sentence on the page that names a paper was held against that paper: 21 in full text, 7 by their abstracts because PubMed Central gives no text for them. Corrected: where the nucleosome-free gap of a promoter lies (around the start, not before it; the drawing moved by 40 bases), what silent promoters look like, the curved DNA before MYC (450 to 1,700 bases upstream, not right at the promoter), which cell lines kept the row of bends, the spread between sequencing batches behind the telomere averages, and what DunedinPACE estimates. The list is in the project's `reading-list.md`.
+
 ## Replaced scripts
 `before_gencode.txt` (in tests.bin) holds, one after another (and at its end the first version of the ageing fits), the scripts of the versions before 27 Dec 2026 that `gencode/` replaces (gene list, names, exons, cards, sequences, introns, bends, CpG islands, reference methylation).

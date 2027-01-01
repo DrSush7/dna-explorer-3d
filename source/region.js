@@ -329,12 +329,12 @@ export class RegionScene {
     });
     // nucleosomes on the overview track (genomic DNA parts only): a core of eight histones with 147 bp wrapped ~1.65 turns,
     // one every ~190 bp. Promoter: the typical layout at an active promoter from genome-wide maps (Schones et al. 2008;
-    // Valouev et al. 2011) — ~150 bp kept free just upstream of the start, the −1 nucleosome just upstream of that gap,
+    // Valouev et al. 2011) — ~150 bp kept free around the start (the +1 nucleosome begins ~40 bp inside the gene, so about −110 to +40), the −1 nucleosome just upstream of that gap,
     // phasing fading further out. Termination region: spacing only. Not measured for this gene.
     this.nucs = [];
     if (!this.rna && (info.part === 'promoter' || info.part === 'terminator')) {
       const prom = info.part === 'promoter', Lb = this.len;
-      const list = prom ? [[-223, '−1', 1], [-413, '−2', 0.85], [-603, '−3', 0.7], [-793, '−4', 0.55], [-983, '−5', 0.42]].map(([bp, n, a]) => [Lb + bp, n, a])
+      const list = prom ? [[-184, '−1', 1], [-374, '−2', 0.85], [-564, '−3', 0.7], [-754, '−4', 0.55], [-944, '−5', 0.42]].map(([bp, n, a]) => [Lb + bp, n, a])
         : [110, 300, 490, 680, 870].map((o) => [o, '', 0.55]);
       const coreGeo = new THREE.CylinderGeometry(0.52, 0.52, 0.46, 32), turns = 1.65, pts = [];
       for (let i = 0; i <= 90; i++) { const u = i / 90, th = -Math.PI / 2 - turns * Math.PI + u * turns * 2 * Math.PI; pts.push(new THREE.Vector3(Math.cos(th) * 0.64, Math.sin(th) * 0.64, (u - 0.5) * 0.56)); }
@@ -348,11 +348,11 @@ export class RegionScene {
         this.deco.add(g); this.nucs.push({ o, n, g });
       });
       if (prom) {
-        const x0 = this.tx(Lb - 150), x1 = this.tx(Lb - 1), sh = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, x1 - x0, 32, 1, true), new THREE.MeshBasicMaterial({ color: '#7fe8ff', transparent: true, opacity: 0.12, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending }));
+        const x0 = this.tx(Lb - 110), x1 = this.tx(Lb - 1), sh = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, x1 - x0, 32, 1, true), new THREE.MeshBasicMaterial({ color: '#7fe8ff', transparent: true, opacity: 0.12, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending }));
         sh.rotation.z = Math.PI / 2; sh.position.set((x0 + x1) / 2, this.TY, 0); this.deco.add(sh);
       }
       const lab = (o, html, c) => { const el = mk('rmark nucmark', `<i style="background:${c}"></i><span style="color:${c}">${html}</span>`); el.onclick = () => this.jump(o); this.featLab.push({ el, x: this.tx(o) }); };
-      if (prom) { lab(Lb - 223, '−1 nucleosome', '#f2b56e'); lab(Lb - 75, 'Nucleosome-free gap', '#7fe8ff'); }
+      if (prom) { lab(Lb - 184, '−1 nucleosome', '#f2b56e'); lab(Lb - 55, 'Nucleosome-free gap', '#7fe8ff'); }
       else lab(110, 'Nucleosomes ~190 bp apart', '#f2b56e');
     }
     // ends of the track, with coordinates relative to the gene
@@ -547,7 +547,7 @@ export class RegionScene {
     const name = { promoter: 'promoter', terminator: 'termination region', utr5: this.rna ? '5′ UTR (read as mRNA)' : '5′ UTR, shown as DNA', utr3: this.rna ? '3′ UTR (read as mRNA)' : '3′ UTR, shown as DNA' }[this.part];
     const onNuc = (this.nucs || []).find((q) => Math.abs(q.o - this.c) < 73);
     this.title.textContent = (this.seq ? `Under the magnifier — bases ${(a + 1).toLocaleString()}–${b.toLocaleString()} of the ${name}` : `The ${name} — ${this.len.toLocaleString()} bp`)
-      + (onNuc ? ` · wrapped on ${onNuc.n ? `the ${onNuc.n}` : 'a'} nucleosome` : this.part === 'promoter' && this.c > this.len - 150 ? ' · in the nucleosome-free gap' : '');
+      + (onNuc ? ` · wrapped on ${onNuc.n ? `the ${onNuc.n}` : 'a'} nucleosome` : this.part === 'promoter' && this.c > this.len - 110 ? ' · in the nucleosome-free gap' : '');
     (this.nucs || []).forEach((q, j) => { q.g.rotation.z = Math.sin(this.t * 0.6 + j) * 0.05; });
     const rl = this.tfRoll, low = (this.bent ? Math.min(0, ...this.slotA.map((a) => a.y * Math.cos(rl) - a.z * Math.sin(rl))) : 0) - this.tfRoom(); // a bent helix can bow below its usual line, and a protein can hang there
     put(this.title, V(0, this.HY + low - this.Rh - 1.25), 'translate(-50%,0)'); this._ttl = px(V(0, this.HY + low - this.Rh - 1.25), this.camera)[1];
