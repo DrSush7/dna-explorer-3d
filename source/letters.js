@@ -4,7 +4,7 @@
 // two = the letters of all runs joined, 2 bits each (A 0, C 1, G 2, T 3, first letter in the high bits), as base64.
 // The ends of every intron come with the page (intr/, piecedata.js) and show at once; the middles come from here a moment later.
 // one line per chromosome (1–22, X, Y, MT): first position of each file in base 36, and the id of its asset
-import { blob as blobOf } from './blob.js';
+import { blob as blobOf, bytes } from './blob.js';
 const LETTERS = [
   'b44.835e9f8d09420e481bed38dfd5d3f280 6aogs.b66dc5015863b7d085bf1d4cd5416d1a d7r2q.b4c3d4fd7fae6fb80b23055b076d7962 jwft1.b12e9a40ff29f85be1e9c1d5c607ef23 q2b7q.f5e8e71aa335f1499d90004beddb5e10 vly1e.e465bc29ef2b8d8f27496e1c9efe9be6 11nbdj.102a03877b5ab1c93bd06c6d767784cc 177f1y.8c25b8453c2f12cad6fdde5c3c1fbc20 1ejab8.cfe0f0027f891433f531995ced55f19a 1kgzqw.41d80f2345fac3d1a20900de2055c6f6 1smysd.f0a3776e41f5567ab2156ec2348e7044 1zfcvg.f5d17138b61da8a83433373cc7459ad7 2i7hb4.0a83cc99e77ead820ade5f50a2a46ef9 2p7knv.5cb8ba08dd0f4e21855598bd78196337 2vob5d.623916426a9b0105d98c27257fa4708e 310nr2.d0421ab8dc7bca37981caea8638cc971 37yymg.e5693456a20888432ecfbb7cdbc7ac4d 3esypf.55ff98c80e9d214e6af3b0e4dc6f61c5 3kx4xb.73588b662960d1eddcadcc2909c95e50 3s03kz.740eb7c52f4e7ebc3b63c31e7ec523ec 3ydvbb.5d1cdab8cd0b29b076b089843e4ce609',
   'lq6.284df053c16ab5d5e6b843a79214fcfc 7697v.2b15586845820356e53ecc9004f4fa96 dsme8.ebe8a99d567716500459e67bd7d4d8b6 jaa8b.b0f6e2d7df87bbe4931583d031b1562b pjnig.d0161440bc03f9bec0c5c168ce47b936 uqjxj.9a3022c2bc9546c55989237ffd6b1387 112d82.2105ed2cc9ca5c8ad51d18f4d59cb5a1 173k9e.a0ced158038a6523eaa0f4e57fdfbf9c 1e5ocy.6bbe0c62358577fb4f83c8a065586934 1nhrf6.4406fd08bcf5d057e67ee676295186f4 1u02z3.66c8a728419a3ae35d9d29fd160a06cc 20qs7k.46b4efe5a3c1050c3015f93a4c580466 28f2xr.140647fe30d1e7c87c4e9d80a7a5c9ea 2eqeyp.bf0349201bd01035d0bb8839b5c3ecfb 2lsla6.03e53ba6b3f219afebffb98bb1223a39 2rqyqx.a9910e138abd0dc022cff914de05710b 2xelkt.e238999046cbf5dd5b294ec0382591db 33ukc7.41abdb6ed75f6bf87d48ebe7a39cb030 3bbucb.07da171d96378a98f436151d44bdd2fd 3h98j3.f72700fbacaa13042b1e699e024387a3 3mm7r4.3226b0f6f82625f6980ac4147fb65ae9 3tqu1b.804eb7df1dc902824ee8d9d0a263e754',
@@ -32,30 +32,73 @@ const LETTERS = [
   '5qjh.36046957d31e363d32c26f1ae4321f1a',
   '',
 ];
-const parts = LETTERS.map((s) => (s ? s.split(' ').map((x) => { const [a, id] = x.split('.'); return { from: parseInt(a, 36), id, file: null }; }) : []));
+// The letters of all other DNA, another 1.06 billion, so that every known letter of GRCh38 can be read. Only for a site of its own (window.DATA_DIR): claude.ai has no
+// room for them. Binary files data/<id>.bin written by gencode/rest.py, one line per chromosome as above; UNKNOWN lists the letters that nobody knows yet (N).
+const REST = [
+  '1.19d665275f4b6a004c186596ccf1963c ferl6.a0e2bb9e987c6219e92d8d914b2bf2ef y9bp6.416853c76742823ba477297c120d5ef6 1dl4uo.8f46911ab8644495d59addaa9477367f 1r7wdl.9f3784038fda72fd030fc4842ae4936b 2297mq.b9258de981bcdc48b99290adbf0cbcd3 2qttfc.db4f9a54e9dc4816903b4177fb18f449 38b1dq.ee131ac6417fe3423405b2d30d01abff 3n6ahg.f4f7cb2923e3e999a399b2f5e0f54888',
+  '1.c9e0cc06adeffdba19aabcc8ae5b5c8f cfh1d.609d843ba4c37ce856daaa92e5ba3222 vx220.528833d38a6127b60d44f68d2b42c84e 1cv4vd.e40d018a15225fe27381d9653c4686a6 1lrfk3.38cc1eb2144c131e5696f2635171cca7 203tcn.02340aabf0c3764e0be8b445f3cccde8 2bgwtz.ebcadef0bb3adf26bf3800db6e44bff2 2qoboz.8719175761e708477cb64008e84b9a3f 36yhyx.3a3ea30998957c833f038cc35d9b39e5 3my4dv.c9e09f6f6c2b1c698ce9e95399024d07',
+  '1.7640b69380e6c4dc360070e32d2e746b f1klo.a8cd84a7be3e6653b2dc5dc30a7dc22a wzj37.f73749f8da5c90ffa9a5f18f3867e424 1cfsj9.4b458d548c016d73f9e1ed4cc3dfa623 1kcgc1.a4175419d9943521290cec8d50b5e846 1xlomu.48271e554ff7fc925211886899ea6a54 2f14vm.e63f73711c672074a77dadd6c8e09dd7 2rde4q.d6d509f33954678f07362a60dd8a0448',
+  '1.ae92a6fc0911eee7d8047fe7cb283bb2 fm2ay.659cc0419cc8844fb81422a793ef5ace pxsnk.b389de4dec11d14cf3717d01bf4d9908 zrxn7.56aecc3377a74fa834633864ae1e0f1a 18zfaa.d850703cafe7b58b69366672c338e038 1oh1lp.b64c3044715edbfcc3c7a84d6a1536bb 22bob9.36e6a45849f74fcf738d7f8514edcbb2 2f2jy5.4e5c7628c0ab86de19bd3b668eeadc49 2t5jx8.ea45ea65bb031dcbc5209b1f22444d62',
+  '1.950b1cf323900432f7e57d1253d2853d cm4fq.2abdeca03443818667c4f4b1f588e1ac otvcw.75ecb04a236ddaf7f1d3dd745fa24950 wn5re.e7eb2748e8b8a1314b69ad23026d7d57 1dvaoy.4f09a5041d50f002a582e5a2923f024f 1rg1dr.7795afbb480122d8e610d5efcaabda15 24txth.4b07fc24268db6f0288c4dbac2d0a89c 2lcm3h.67670e530f400ce1a41ad1a2c6c4ccfe',
+  '1.695e934f55ff00d8f5936381f892edda gfm5i.9ac98cbc184b8a96d871acb41507c4aa ug4hj.856497ab63fb9b32ad7299b272c5ec5a 16oqeh.0cfb4d52c7d43fc4f11c290c4aed131b 1jypvg.699089d4b1feb038c3be780bc9057d15 1wn3qk.9fa6ad32bf37ab9919b1b00e5b8d76b5 2cd2oy.e7b03d2dbe73a1d60d1889d5a681dfdb',
+  '1.d7fbd58c6c2c58a43c11f90e21b8ee0e f248v.1da61726af8692d248452f1177179523 uxedp.bb6c7d6c48a10de6174b658add20c035 114pel.503dd87d532c1fd3c81d53db61631f9b 1ea3s3.afb99966ae03d0bdb947e6d0293d6cf2 1tu6c3.92ada22d9c4b70e9dfeda02844849056 282i4e.df07e0a70330f6aee79e59e644ec353e',
+  '1.be74c7fbc91865188b0b85926fae6b07 hfitd.d73458b0e29b629e08d83bbcd98bc8d0 s3ww0.2dfd52a24f54f303d9efae6db83599f2 17l2sz.4595237c989cc5fbc509018fe8f46626 1lwim9.4285f23fe6f334150e715aa0782868fe 1yzz1f.950ae08191ae85e012f4e91fac8b284f',
+  '1.8cda25ec031092cb9b0fb2ff4632fe3a fajvt.6fbd1af41115b15743a7572a1d29d920 r34s9.e8ecf8ecff65dbc68d217cb4880e4081 1cpvzw.c336a9e4805ed7e28d2706400a1b942d 1slsii.c8bc4322f0b9808f32abf1a427430600',
+  '1.ffe004508804f54e77326e5ba5be1009 fcxmr.251beeeb421524d37912f001348118b3 p405m.1050127bec1d272dabde810da065b5b5 10nc41.36472a1f5be4f2c641ccaf2ad5b5ae95 1gst9v.f128a154f530761d869960d65509145e 1v7iw3.7548f5ae02cbc2aff1e6e3a86bb8188f',
+  '1.efe8f9c516aed0a0871886c6b964ae57 eers7.30095f4b29d32a7a46259ac27175737b sy5be.91357f6a411135cc2bb905fa63cf6eea yz6ok.fd2efbfa22e12d0f4f10b7690ad24b67 1fdizt.401f85afe8ddbf911e56a6aa79467057 1rskiq.2a30046ae25cb42f124a2e0bb27a9f52',
+  '1.eebd3831b4064b72bbca609318767192 eh79m.c094df211c7d0b7f94c98a97c3730b55 mqid9.b4cc06f7986f297f6d09e449c719766f 10852o.c3e3e0525e49bb243adc0254660c9d14 1dlxps.222019e5a0d11079d08793d2da2aadc7 1r1163.253673506f22d38bf59fffa07c1ca52c',
+  '1.ae6c78be8c584675d9fe9b5fa35599b5 ko2j1.c0be7232f3d063eba0249af9f1c5fc11 zb8o0.3198ccf3bbaafce37bc2c76bb0e8b1c4 18iklb.c4cc73d4686a88e12333c11705c92f66 1hjt5b.e5a9850c8470d60888640a73d8452c95',
+  '1.8bb7d92717b64bdf952246f2c7f517c3 k83ae.9fe012bafbfb1f4acce9bd4e2b0966b5 ywht3.619cc6d26afd7931b28d3c06f31f4b0b 1fcgex.5cdebb4b0dfc5b2aa8b3d7905d660a63',
+  '1.5d948acacc970c5459ab8405724a4e51 mi574.a4212a39baa0540b55fd6a1c6867acc5 15675w.1d98645f2310937a38b1e65e48d4c059',
+  '1.41126858681599e7c5e7a32c29d3519b iwyh6.842305ff6afae2355996fef0ddc4e26a zcgj0.b829d4c8f5c725c031dea972162e296b',
+  '1.f9ba057a1c40ef65b5a71aefc9e3fa96 ew5ix.ddc857a12649c3cb46942d8a12cd8886 tyxh5.2373dca9b741df1e0a2e80efe7d4fe42',
+  '1.b022e4423993957665482f08ea26f1f3 bof13.d1f8a8d464891c97ef6edf621f340ccc nxp8l.124c511b2481451057652f69f9953054 120l45.88cdbeb109f1620c8926a53861a9d550',
+  '1.8be00af5754738f628839cdd2a148c7c fy9wm.d41eec01be0817f666c8e5535f0634e8',
+  '1.fded1b34c2d1f611e1a9e155120456bb e0or7.b3669b6b59340dc49807617b220732f5 o7r06.3310e28884a39ff2dc3265c0d6590354',
+  '1.d29e0ae035dd4d5260a8ace2d21aa537 choc7.48de3e7a979f63af068a4b72e1f4a15b',
+  '1.d015d717f4c81310130799c6fb9c06e4 e56zr.627f6b0dadd7b30102e0ae750f9b78be',
+  '1.1c457e04fc474e2a2627f34af63b162f 9kceq.e6f8b186a6cd792a9403f285875f91d0 nyc7p.efc58f480ff2497e13786d3f17ba75b5 yaw1f.146e154faba581da267eee434af69175 143dsk.3d320870539d114b82aaad89ffb489f6 1cx9fg.a293fd401b7523f9c226826632932f4b 1jthlj.2962a8d5050eaf6accced79bc06df9e9 1stjq2.0bd2a7cf6aabdab0385d7516626fecf2 22msrf.b6490536a68cc552bdf740617b738266 2bzdni.27119b58f48bf6fef120d2e1ac2f6780',
+  '1.6f05824e5e91aa013fbe8edeebbe20cf 8v0qh.f046010a34c226ef0927675bcfe724b9',
+  '1.2bf9c6cb8c67606fbf315ae8c5f96ad8',
+];
+const UNKNOWN = '93a554c70911f0ec11008d2a05d5c839';
+export const ALL = !!window.DATA_DIR; // true: every known letter of the genome can be read here
+const table = (T) => T.map((s) => (s ? s.split(' ').map((x) => { const [a, id] = x.split('.'); return { from: parseInt(a, 36), id, file: null }; }) : []));
+const parts = table(LETTERS), rest = table(ALL ? REST : []).map((L) => { L.forEach((q) => { q.bin = true; }); return L; });
+// an opened file: R = [first position, last position, number of the first letter in two], n = the unknown stretches, two = the letters
 export function openLetters(J) {
   const s = atob(J.two), two = new Uint8Array(s.length); for (let i = 0; i < two.length; i++) two[i] = s.charCodeAt(i);
   let k = 0; const R = []; for (let i = 0; i < J.runs.length; i += 2) { R.push([J.runs[i], J.runs[i] + J.runs[i + 1] - 1, k]); k += J.runs[i + 1]; } if (two.length !== Math.ceil(k / 4)) throw new Error('letters file damaged'); return { R, n: J.n, two };
 }
+export function openRest(buf) {
+  const d = new DataView(buf); if (buf.byteLength < 12 || d.getUint32(0) !== 0x444e4131) throw new Error('letters file damaged'); const nr = d.getUint32(4, true), nn = d.getUint32(8, true), u = (i) => d.getUint32(12 + i * 4, true), R = [], n = [];
+  let k = 0; for (let i = 0; i < nr; i++) { const a = u(i * 2), l = u(i * 2 + 1); R.push([a, a + l - 1, k]); k += l; } for (let i = nr * 2; i < (nr + nn) * 2; i++) n.push(u(i));
+  const two = new Uint8Array(buf, 12 + (nr + nn) * 8); if (two.length !== Math.ceil(k / 4)) throw new Error('letters file damaged'); return { R, n, two };
+}
 const recent = []; // decoded files in memory: the last six
 function load(q) {
   const i = recent.indexOf(q); if (i >= 0) recent.splice(i, 1); recent.push(q); while (recent.length > 6) recent.shift().file = null;
-  return q.file || (q.file = blobOf(q.id, 'letters').then(openLetters).catch((e) => { q.file = null; throw e; }));
+  return q.file || (q.file = (q.bin ? bytes(q.id, 'letters').then(openRest) : blobOf(q.id, 'letters').then(openLetters)).catch((e) => { q.file = null; throw e; }));
 }
-// letters a … b (1-based, both included) of the + strand as character codes, from opened files; throws if a letter is missing
-export function cutLetters(F, a, b) {
-  const q = new Uint8Array(b - a + 1), L = [65, 67, 71, 84]; let got = 0;
-  for (const f of F) {
-    for (const [x, y, k] of f.R) { const u = Math.max(a, x), v = Math.min(b, y); if (v < u) continue; got += v - u + 1; for (let i = u - a, p = k + u - x, e = v - a; i <= e; i++, p++) q[i] = L[f.two[p >> 2] >> (6 - 2 * (p & 3)) & 3]; }
-    for (let k = 0; k < f.n.length; k += 2) { const u = Math.max(a, f.n[k]), v = Math.min(b, f.n[k] + f.n[k + 1] - 1); if (v >= u) q.fill(78, u - a, v - a + 1); }
-  }
-  if (got !== q.length) throw new Error('letters missing'); return q;
+// writes what an opened file holds of a … b (+ strand, 1-based, both included) into q as character codes
+function fill(q, f, a, b) {
+  const L = [65, 67, 71, 84]; for (const [x, y, k] of f.R) { const u = Math.max(a, x), v = Math.min(b, y); if (v >= u) for (let i = u - a, p = k + u - x, e = v - a; i <= e; i++, p++) q[i] = L[f.two[p >> 2] >> (6 - 2 * (p & 3)) & 3]; }
+  for (let k = 0; k < f.n.length; k += 2) { const u = Math.max(a, f.n[k]), v = Math.min(b, f.n[k] + f.n[k + 1] - 1); if (v >= u) q.fill(78, u - a, v - a + 1); }
 }
-// the same without a complaint: 0 where these files hold no letter
-export async function lettersHeld(c, a, b) {
-  const L = parts[c] || [], F = await Promise.all(L.filter((q, i) => q.from <= b && (i + 1 === L.length || L[i + 1].from > a)).map(load)), q = new Uint8Array(b - a + 1);
-  for (const f of F) { for (const [x, y] of f.R) { const u = Math.max(a, x), v = Math.min(b, y); if (v >= u) q.set(cutLetters([{ ...f, n: [] }], u, v), u - a); } for (let k = 0; k < f.n.length; k += 2) { const u = Math.max(a, f.n[k]), v = Math.min(b, f.n[k] + f.n[k + 1] - 1); if (v >= u) q.fill(78, u - a, v - a + 1); } } return q;
+// letters a … b from opened files; throws if a letter is missing
+export function cutLetters(F, a, b) { const q = new Uint8Array(b - a + 1); for (const f of F) fill(q, f, a, b); if (q.includes(0)) throw new Error('letters missing'); return q; }
+const over = (L, a, b) => L.filter((q, i) => q.from <= b && (i + 1 === L.length || L[i + 1].from > a));
+// the same without a complaint: 0 where these files hold no letter. free: the stretch has no gene, so look in the other DNA first
+export async function lettersHeld(c, a, b, free = false) {
+  const q = new Uint8Array(b - a + 1), S = [parts[c] || [], rest[c] || []]; if (free) S.reverse();
+  for (const L of S) { if (!q.includes(0)) break; for (const f of await Promise.all(over(L, a, b).map(load))) fill(q, f, a, b); } return q;
 }
-export async function lettersOf(c, a, b) { const L = parts[c] || []; return cutLetters(await Promise.all(L.filter((q, i) => q.from <= b && (i + 1 === L.length || L[i + 1].from > a)).map(load)), a, b); }
+export async function lettersOf(c, a, b) { return cutLetters(await Promise.all(over(parts[c] || [], a, b).map(load)), a, b); }
+// any stretch of the genome whole, where every letter is here (ALL); throws if one is missing
+export async function anyLetters(c, a, b, free) { const q = await lettersHeld(c, a, b, free); if (q.includes(0)) throw new Error('letters missing'); return q; }
+// the stretches of a … b that the genome doesn't know: [[first, last], …] with their full length
+let unk = null; export function unknownIn(c, a, b) {
+  return (unk || (unk = blobOf(UNKNOWN, 'unknown letters').catch((e) => { unk = null; throw e; }))).then((J) => { const N = J.chr[c] || [], o = []; for (let k = 0; k < N.length; k += 2) { const x = N[k], y = x + N[k + 1] - 1; if (y >= a && x <= b) o.push([x, y]); } return o; });
+}
 // until 28 Dec 2026 visitors could add a chromosome file from UCSC, which stayed in their browser: no longer needed, so the space is given back
 try { indexedDB.deleteDatabase('gse-letters'); } catch (e) { /* no storage here */ }

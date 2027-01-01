@@ -19,14 +19,15 @@ import { teloCard, endOf, endsBars, tissueRows, genomeEnds, chromEnds } from './
 import { AgeBar, TIS, ageFile, sitesIn, levelAt, perDecade, changeAt, spanOf, hasData, ageCard, ageChartMove, siteTip, cpgCard, cpgCardMove } from './ageing.js';
 import { StemBar, STATES, SHOW, stemAt, stemAny, stemSpread, stemCard, stemTip, stemData, rnaOf, rnaDraw, promOf, reading } from './stem.js';
 import { parsePlace, findRs, findCg } from './find.js';
-import { placeCard, readPlace, placeTitle, rowsHTML, spotOf, genesIn, flip, bestKnown, geneChips, change, AUTO } from './place.js';
+import { placeCard, readPlace, placeTitle, rowsHTML, spotOf, genesIn, genesBeside, flip, bestKnown, geneChips, change, AUTO } from './place.js';
 import { exportBox, regionFiles, geneFiles, listFiles, saver, LISTMAX } from './export.js';
 import { MutBar, mutsOf, siteOf, applyMut, mutPiece, markLabel, describe, mutCard, mutTip, shortName, FAMOUS, GROUP } from './mutation.js';
 import { buildPiece, pieceRange, unpackIntrons, unpackGene, residue, pieceName, INTR, HEAD, TAIL, AA_COL, AA_NAME } from './piecedata.js';
 import { EnhBar, enhTable, enhOf, enhIn, enhCard, enhTfHTML, enhMethHTML } from './enhancers.js';
 import { EnhScene } from './enhscene.js';
 import { AtomScene, BASE_NAME, PURINE, ELEM, AA_FULL, hbonds } from './atoms.js';
-import { lettersOf } from './letters.js';
+import { lettersOf, anyLetters, unknownIn, ALL } from './letters.js';
+import { FREE, stretchAt, freePiece, freeReady, nearestKnown } from './freedna.js';
 import { TfBar, FAM, tfTable, tfIn, tfCard, tfTip } from './tf.js';
 import { CELLS, atlasOf, atlasIn, seqRows, seqCard } from './atlas.js';
 import { ExonScene, geneRegions, exonModel, RCOL, RNAME, protein, altStart, decode2bit, fmt } from './anatomy.js';
@@ -1850,6 +1851,7 @@ function methOf(gi) {
   if (!methCache.has(c)) methCache.set(c, loadJSON(`meth/${c}.json`));
   return methCache.get(c).then((o) => (o && o[gi - chrFirst[c]]) || null);
 }
+const isFree = () => (level === 6 || level === 8) && lvGene === FREE, noGene = () => lvGene < 0 && lvGene !== FREE; // FREE: DNA without a gene is open (freedna.js), G[FREE] its record
 const rankOf = (n) => (n === 9 ? 3.5 : n); // the enhancers' level shows more of the DNA than the gene's own
 function sceneOf(n) { return n === 1 ? karyo : n === 2 ? chromS : n === 4 ? geneS : n === 5 ? (lvPart === 'cds' ? exonS : regionS) : n === 6 ? pieceS : n === 7 ? teloS : n === 8 ? atomS : n === 9 ? enhS : null; }
 function activeScene() { return sceneOf(level); }
@@ -1874,7 +1876,7 @@ function setupLevels() {
   document.getElementById('crumbs').addEventListener('click', (e) => {
     const b = e.target.closest('[data-lv]'); if (!b) return;
     const n = +b.dataset.lv;
-    if (n === 1) goGenome(); else if (n === 2) goChromosome(lvChr); else if (n === 3) goStrand(lvGene >= 0 ? lvGene : -1); else if (n === 4) goGene(lvGene); else if (n === 5 && level === 8 && lvPart !== 'cds') goBack(); else if (n === 5 && (level === 6 || level === 8)) goExons(lvGene, lvPiece); else if (n === 6 && level === 8) goBack();
+    if (n === 1) goGenome(); else if (n === 2) goChromosome(lvChr); else if (n === 3 && isFree()) leaveFree(); else if (n === 3) goStrand(lvGene >= 0 ? lvGene : -1); else if (n === 4) goGene(lvGene); else if (n === 5 && level === 8 && lvPart !== 'cds') goBack(); else if (n === 5 && (level === 6 || level === 8)) goExons(lvGene, lvPiece); else if (n === 6 && level === 8) goBack();
   });
   document.getElementById('backbtn').onclick = goBack;
 }
@@ -1882,7 +1884,7 @@ function layerOf(n) { const S = sceneOf(n); return n === 3 ? labelHost : S ? S.l
 function setLevelNow(n, keep) {
   nbrEl.style.display = 'none';
   if (n !== 7) ageBar.setTelo(false);
-  level = n; document.body.dataset.level = String(n); ov.place(n);
+  level = n; document.body.dataset.level = String(n); document.body.classList.toggle('free', isFree()); ov.place(n);
   const act = layerOf(n);
   for (const k in lvLayer) lvLayer[k].style.display = (lvLayer[k] === act || lvLayer[k] === keep) ? 'block' : 'none';
   labelHost.style.display = keep === labelHost ? 'block' : '';
@@ -2031,6 +2033,7 @@ function endTransition() {
 function goBack() {
   if (level === 9) goGene(lvGene);
   else if (level === 7) { const c = lvChr, a = chrFirst[c]; if (teloFrom === 3) goStrand(lvArm === 'p' ? a : a + chrTotal[c] - 1); else if (teloFrom === 1) goGenome(); else goChromosome(c, { tip: lvArm }); }
+  else if (isFree()) { if (level === 6) leaveFree(); else openFree(atomS.P, Math.round(atomS.cT), { base: Math.round(atomS.cT) }); }
   else if (level === 8) { const P = atomS.P, o = Math.round(atomS.cT), u = atomUtr(P, o); if (P.part || u >= 0) goPart(lvGene, lvPart, P.part ? o : u); else goPiece(lvGene, P.p, o, false, { base: o }); }
   else if (level === 6) goExons(lvGene, lvPiece);
   else if (level === 5) goGene(lvGene, { part: lvPart });
@@ -2049,8 +2052,8 @@ function updateCrumbs() {
   else if (level >= 3) items.push([3, tight ? 'Strand' : 'DNA strand']);
   if (level >= 4 && lvGene >= 0) items.push([4, G[lvGene][0]]);
   if (level === 9) items.push([9, 'Enhancers']);
-  if (level >= 5 && level !== 7 && level !== 9) items.push([5, lvPart === 'cds' ? (tight ? 'Exons' : 'Exons & introns') : REGION_TITLE[lvPart]]);
-  if ((level === 6 || level === 8) && lvPiece >= 0) items.push([6, pieceName(lvPiece)]); if (level === 8) items.push([8, atomCrumb()]);
+  if (isFree()) items.push([6, tight || innerWidth < 1200 ? (curPiece.longer.length ? 'Outside' : 'No gene') : curPiece.nm]); else if (level >= 5 && level !== 7 && level !== 9) items.push([5, lvPart === 'cds' ? (tight ? 'Exons' : 'Exons & introns') : REGION_TITLE[lvPart]]);
+  if ((level === 6 || level === 8) && lvPiece >= 0 && !isFree()) items.push([6, pieceName(lvPiece)]); if (level === 8) items.push([8, atomCrumb()]);
   document.getElementById('crumbs').innerHTML = items.map(([n, t], i) => `${i ? '<i>›</i>' : ''}<button data-lv="${n}" class="${n === level ? 'on' : ''}">${esc(t)}</button>`).join('');
   { const cb = document.getElementById('crumbs'); cb.scrollLeft = cb.scrollWidth; } // on a narrow screen the level you are on stays in sight
   { const w = document.getElementById('gwin'), on = level === 4 && geneS && geneS.zoomed; w.hidden = !on; if (on) w.textContent = geneS.where || ''; }
@@ -2087,11 +2090,11 @@ function renderGenomeInfo() {
     </dl>
     <section class="sec"><h3>Gene types</h3>${Object.entries(GROUPS).map(([k, v]) => `<div class="tbar"><span><i style="background:${v.color}"></i>${esc(v.label)}</span><b>${(counts[k] || 0).toLocaleString()}</b><em style="width:${((counts[k] || 0) / G.length * 100).toFixed(1)}%;background:${v.color}"></em></div>`).join('')}</section>
     <section class="sec"><h3>Which genes</h3><p class="summary">The reference gene list GENCODE 50, except pseudogenes, unconfirmed genes and repeat copies of small RNAs. ${(counts.pse || 0)} pseudogenes are in because a published study shows them regulating something. ${G.filter((g) => g[13] & 2).length.toLocaleString()} genes have no official name yet; most are long non-coding RNAs whose job is unknown.</p>
-      <p class="summary">Every exon and every intron is here letter by letter, up to the longest intron of 1,240,120 letters.</p></section>
+      <p class="summary">Every exon and every intron is here letter by letter, up to the longest intron of 1,240,120 letters${ALL ? ', and so is all DNA between the genes' : ''}.</p></section>
     <section class="sec cover"><h3>How much of the genome you see</h3>
       <div class="covbar" role="img" aria-label="67% in genes, 28% without a gene, 5% unknown letters"><i style="width:66.9%;background:#3fd4ff"></i><i style="width:28.3%;background:#8fa3bd"></i><i style="width:4.8%;background:#33445e"></i></div>
-      <ul class="covl"><li style="--c:#3fd4ff"><b>67%</b> lies in genes and is drawn to scale; 63% can be read letter by letter</li><li style="--c:#8fa3bd"><b>28%</b> holds no gene; on the strand it is a grey band with its coordinates, shortened or to scale</li><li style="--c:#33445e"><b>5%</b> are letters that GRCh38 doesn’t know: most of Y’s long arm, a stretch beside the centromere of chromosome 1, and the short arms of 13, 14, 15, 21 and 22 are the largest</li></ul>
-      <p class="summary">DNA without a gene isn’t empty: 331,793 of ENCODE’s 1,718,669 enhancers (19%) and 21% of the transcription factor places shown here lie in it.</p></section>
+      <ul class="covl"><li style="--c:#3fd4ff"><b>67%</b> lies in genes and is drawn to scale${ALL ? '' : '; 63% can be read letter by letter'}</li><li style="--c:#8fa3bd"><b>28%</b> holds no gene; on the strand it is a grey band with its coordinates, shortened or to scale</li><li style="--c:#33445e"><b>5%</b> are letters that GRCh38 doesn’t know: most of Y’s long arm, a stretch beside the centromere of chromosome 1, and the short arms of 13, 14, 15, 21 and 22 are the largest</li></ul>
+      <p class="summary">DNA without a gene isn’t empty: 331,793 of ENCODE’s 1,718,669 enhancers (19%) and 21% of the transcription factor places shown here lie in it.</p>${ALL ? '<p class="summary"><b>Every letter that GRCh38 knows can be read here</b>, 2.94 billion of them, with or without a gene. Search any place, such as chr8:128,000,000, and choose “Read the letters here”.</p>' : ''}</section>
     <section class="sec listsec"></section>
     ${ovGenomeHTML()}
     <section class="sec muttop"></section>
@@ -2220,7 +2223,7 @@ function goStrand(gi, after, atStart) {
 
 // ── any place in the genome ── (find.js: what the search understands; place.js: what is known there; export.js: downloads)
 let placeTok = 0, placeFrom = -1; // placeFrom: the gene that was opened from the card of the place
-const X = { get G() { return G; }, chrFirst, chrTotal, CHR, get CHROMS() { return CHROMS; }, structOf, color: (i) => GROUPS[G[i][6]].color,
+const X = { get G() { return G; }, chrFirst, chrTotal, CHR, name: (c) => (c === MT ? 'MT' : 'chr' + CHR[c]), get CHROMS() { return CHROMS; }, structOf, color: (i) => GROUPS[G[i][6]].color,
   codingLen: (gi) => structOf(gi).then((st) => (st && st.cds ? exonModel(G[gi], st).reduce((a, e) => a + e.codingLen, 0) : 0)),
   // RNA, coding sequence and promoter in the gene's own reading direction
   async rnaLetters(gi) {
@@ -2243,7 +2246,7 @@ function goPlace(q) {
   if (switching || !CHROMS) return; dismissIntro(); if (tourI >= 0) tourClose(); q = { ...q, a: Math.max(1, q.a), b: Math.min(CHROMS[q.c].len, q.b) };
   if (level === 3) { place = q; placeFrom = -1; if (selected >= 0) tint(selected, restTint(selected)); selected = -1; setHalo(-1); drawPlaceMark(); flyTo(placeAt(q)); openPlace(); return; }
   goLevel(3, () => {
-    place = q; placeFrom = -1; lvChr = q.c; f = placeAt(q); tween = null; fVel = 0; if (selected >= 0) tint(selected, restTint(selected)); selected = -1; setHalo(-1); disposeAll(); for (let i = 0; i < 6; i++) updateChunks();
+    place = q; placeFrom = -1; lvChr = q.c; if (lvGene === FREE) lvGene = -1; f = placeAt(q); tween = null; fVel = 0; if (selected >= 0) tint(selected, restTint(selected)); selected = -1; setHalo(-1); disposeAll(); for (let i = 0; i < 6; i++) updateChunks();
     camSide = sideAt(f); cameraTargets(); camera.position.copy(posTmp); camLook.copy(lookTmp); camera.up.copy(upTmp); drawPlaceMark(); openPlace();
   }, { gi: -1, c: q.c, bp: (q.a + q.b) / 2 });
 }
@@ -2252,7 +2255,7 @@ function openPlace() {
   card.innerHTML = placeCard(X, q, { whole: WHOLE }); card.classList.add('open'); card.scrollTop = 0; card.querySelector('.x').onclick = closeCard;
   const open = (fn) => { placeFrom = -1; fn(); }, wire = (box) => {
     box.querySelectorAll('[data-g]').forEach((b) => (b.onclick = () => { const gi = +b.dataset.g; placeFrom = gi; if (b.dataset.mut) goMut(gi, +b.dataset.mut, true); else if (b.dataset.acc != null) goEnh(gi, { acc: b.dataset.acc }); else goGene(gi); }));
-    box.querySelectorAll('[data-cg]').forEach((b) => (b.onclick = async () => { const p = +b.dataset.cg, s = await spotOf(X, q.c, p); if (!s) { say('This CpG lies outside the genes drawn here'); return; } placeFrom = s.gi; goAge(s.gi, p); }));
+    box.querySelectorAll('[data-cg]').forEach((b) => (b.onclick = async () => { const p = +b.dataset.cg, s = await spotOf(X, q.c, p); if (!s && ALL) { mutBar.on = false; tfBar.on = false; stemBar.on = false; ageBar.on = true; ageBar.paint(); ageWant = { gi: FREE, pos: p }; waitOn(b, goFree(q.c, p)); return; } if (!s) { say('This CpG lies outside the genes drawn here'); return; } placeFrom = s.gi; goAge(s.gi, p); }));
   }, spot = (s, p) => { placeFrom = s.gi; if (s.part) goPart(s.gi, s.part, s.at); else goPiece(s.gi, s.p, s.at); };
   wire(card);
   const read = () => readPlace(X, q, (k, num, html, L) => {
@@ -2262,7 +2265,12 @@ function openPlace() {
   const gs = genesIn(X, q.c, q.a, q.b), chips = card.querySelector('.plg.here'); if (gs.length > 24) bestKnown(X, q.c, gs).then((L) => { if (here()) { chips.innerHTML = geneChips(X, L); wire(chips); } }).catch((e) => console.warn(e));
   const cnt = card.querySelector('[data-do="count"]'); if (cnt) cnt.onclick = () => { cnt.outerHTML = rowsHTML(); read(); }; else if (n <= AUTO) read();
   const sc = card.querySelector('[data-do="scale"]'); if (sc) sc.onclick = async () => { await setWhole(true, { c: q.c, bp: q.at || q.a }); if (place === q && WHOLE) { flyTo(placeAt(q)); openPlace(); } };
-  if (n <= 2000) spotOf(X, q.c, mid).then((s) => { if (!s || !here()) return; const o = card.querySelector('.plopen'), b = document.createElement('button'); b.type = 'button'; b.className = 'plbtn'; b.textContent = `Read the letters here, in ${G[s.gi][0]}: ${s.part ? REGION_TITLE[s.part].toLowerCase() : pieceName(s.p).toLowerCase()} ›`; b.onclick = () => spot(s, mid); o.append(b); }).catch((e) => console.warn(e));
+  const at = n <= 2000 ? mid : q.at || q.a; if (n <= 2000 || (ALL && !gs.length)) spotOf(X, q.c, at).then(async (s) => {
+    if (!here() || (!s && !ALL)) return; const o = card.querySelector('.plopen'), add = (text, go) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'plbtn rdhere'; b.textContent = text; b.onclick = () => go(b); o.append(b); };
+    if (s) { add(`Read the letters here, in ${G[s.gi][0]}: ${s.part ? REGION_TITLE[s.part].toLowerCase() : pieceName(s.p).toLowerCase()} ›`, () => spot(s, at)); return; }
+    const [u] = await unknownIn(q.c, at, at); if (!here()) return; if (!u) { add('Read the letters here ›', (b) => waitOn(b, goFree(q.c, at))); return; }
+    const k = nearestKnown(X, q.c, at, u); o.insertAdjacentHTML('beforeend', `<p class="summary">GRCh38 doesn’t know the letters here: ${u[1] === u[0] ? 'one is missing' : `a gap of ${fmt(u[1] - u[0] + 1)}, ${u[0].toLocaleString('en-US')}–${u[1].toLocaleString('en-US')}`}.</p>`); if (k) add(`Read the nearest known letters, from ${k.toLocaleString('en-US')} ›`, (b) => waitOn(b, readAt(q.c, k)));
+  }).catch((e) => console.warn(e));
   const dl = card.querySelector('.dlbox'); if (dl) exportBox(dl, { what: 'Genes and exons, letters, enhancers, factor places, methylation and disease mutations of this stretch, as tables with their sources.', make: (t) => regionFiles(X, q, t) });
   try { history.replaceState(null, '', `#chr${q.c === MT ? 'M' : CHR[q.c]}:${q.a}-${q.b}`); } catch (e) { /* ignore */ }
 }
@@ -2290,6 +2298,7 @@ const REGION_INFO = {
 };
 let curStruct = null, curMeth = null;
 function cpgWhere(pos, gi, st, dist) {
+  if (gi === FREE) { const L = genesIn(X, G[FREE][2], pos, pos); return L.length ? `in ${G[L[0]][0]}, outside the transcript drawn here` : 'DNA without a gene'; }
   if (dist) return `intergenic · ${fmt(dist)} from this gene’s start`;
   const g = G[gi], plus = st ? st.strand === 1 : g[5] === 1; if (!plus) pos += 1; // positions are the + strand’s C; a reverse-strand gene’s own C is the next base
   const s = st ? Math.min(...st.exons.map((e) => e[0])) : g[3], e = st ? Math.max(...st.exons.map((x) => x[1])) : g[4];
@@ -2614,6 +2623,7 @@ function renderPartPanel() {
     <div class="kicker" style="--c:${RCOL[part]}"><i></i>In focus · ${esc(REGION_TITLE[part])}</div>
     <h2>${esc(g[0])}</h2>
     <p class="fullname">${PART_SUB[part]}</p>
+    ${ALL && outerOf(P) ? `<button type="button" class="ageon beyond">Read on ${part === 'promoter' ? 'before' : 'after'} these 1,000 letters ›</button>` : ''}
     <dl class="facts">${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>
     ${notes.length ? `<p class="summary pnote">${notes.join(' ')}</p>` : ''}
     ${part === 'promoter' || part === 'terminator' ? `<section class="sec"><h3>Nucleosomes <span class="badge">typical layout</span></h3><p class="summary pnote">${part === 'promoter' ? NUC_PROM : NUC_TERM}</p></section>` : ''}
@@ -2625,7 +2635,7 @@ function renderPartPanel() {
     <p class="source">${seq ? 'Sequence: GRCh38 reference. ' : ''}Exon structure: Ensembl canonical transcript, GENCODE 50. CpG islands: UCSC islands from the Illumina 450K and EPIC hg38 annotation; clock sites: published models via biolearn.</p>`;
   card.classList.add('open'); card.scrollTop = 0;
   card.querySelector('.x').onclick = goBack;
-  card.querySelectorAll('.cgrow').forEach((b) => b.onclick = () => regionS.jump(+b.dataset.o));
+  card.querySelectorAll('.cgrow').forEach((b) => b.onclick = () => regionS.jump(+b.dataset.o)); const by = card.querySelector('.beyond'); if (by) by.onclick = () => waitOn(by, readAt(G[gi][2], outerOf(P), gi));
   renderMrefBox(); renderPartSeq(); renderLensRead(); ageRefresh();
 }
 const SEQ_MARK = { tata: 'mk-tata', pas: 'mk-pas', uatg: 'mk-atg', are: 'mk-are', dse: 'mk-dse' };
@@ -2751,7 +2761,7 @@ function goPiece(gi, p, at = null, again = false, tg = null) { // again: the sam
 // A walk along the gene's own DNA: promoter (−1), exons and introns (0 … nP − 1), termination region (nP). UTRs are shown as the exon they lie in.
 const COMPL = { A: 'T', T: 'A', G: 'C', C: 'G' }, isUtr = (p) => p === 'utr5' || p === 'utr3';
 const atomUtr = (P, o) => { if (!isUtr(lvPart) || !P || P.part || !P.isEx || P.kind(o) !== 'u' || !curStruct) return -1; return toOffset(partPieces(lvPart, G[P.gi], curStruct, CHROMS[G[P.gi][2]].len), P.pos(o)); }; // place in the UTR it was opened from, −1 = no longer in it
-const atomCrumb = () => { const P = atomS.P, o = Math.round(atomS.cT), b = P && P.base(o), u = atomUtr(P, o), n = u >= 0 ? (u + 1).toLocaleString() : P && P.part === 'promoter' ? `−${(P.len - o).toLocaleString()}` : P && P.part ? `+${(o + 1).toLocaleString()}` : (o + 1).toLocaleString(); return b ? `${b}–${COMPL[b] || 'N'} · ${n}` : `Base ${n}`; };
+const atomCrumb = () => { if (isFree()) { const P = atomS.P, o = Math.round(atomS.cT), b = P && P.base(o); return P ? `${b ? `${b}–${COMPL[b] || 'N'} · ` : ''}${P.pos(o).toLocaleString()}` : ''; } const P = atomS.P, o = Math.round(atomS.cT), b = P && P.base(o), u = atomUtr(P, o), n = u >= 0 ? (u + 1).toLocaleString() : P && P.part === 'promoter' ? `−${(P.len - o).toLocaleString()}` : P && P.part ? `+${(o + 1).toLocaleString()}` : (o + 1).toLocaleString(); return b ? `${b}–${COMPL[b] || 'N'} · ${n}` : `Base ${n}`; };
 // one stretch of the gene as the atom view needs it; v: the gene's letters (pieceSource)
 function atomPiece(gi, v, p) {
   const st = v.st, nP = st.exons.length * 2 - 1, mito = G[gi][2] === MT, make = (q) => buildPiece({ g: G[gi], st, p: q, src: v.src || {}, bend: v.bend || null, me: v.me || null, mito });
@@ -2762,7 +2772,7 @@ function atomPiece(gi, v, p) {
     base(o) { if (o >= 0 && o < len) return seq[o]; const q = near(o); return q < 0 ? null : n.base(q); }, kind(o) { if (o >= 0 && o < len) return 'd'; const q = near(o); return q < 0 ? 'x' : n.kind(q); },
     text(x, y) { let t = ''; for (let o = x; o < y; o++) t += P.base(o) || '·'; return t; }, pos(o) { return plus ? a + o : b - o; }, off(pos) { return plus ? pos - a : b - pos; } }; return P;
 }
-const atomName = (P) => (P.part ? REGION_TITLE[P.part] : pieceName(P.p));
+const atomName = (P) => (P.free ? P.nm : P.part ? REGION_TITLE[P.part] : pieceName(P.p));
 function openAtoms(P, o, tg) {
   mutAuto = 0; atomNearDone = !(ageBar.on || stemBar.on);
   goLevel(8, () => { curPiece = P; if (!P.of) mutP0 = P; if (P.part) { lvPart = P.part; lvPiece = -1; } else if (!isUtr(lvPart)) { lvPart = 'cds'; lvPiece = P.p; } else lvPiece = -1; atomS.names = innerWidth > 760; atomS.methAt = atomMethAt; atomS.show(P, o); renderAtoms(); atomButtons(); card.scrollTop = 0; atomSites(); ageRefresh(); }, { gi: lvGene, ...tg });
@@ -2779,9 +2789,9 @@ function goAtomsPart(o) {
   }).catch((e) => { atomWaits = false; regionS.wait(false); console.warn(e); });
 }
 // past the end of one stretch the pairs run on into the next; r: how far past
-function stepAtoms(dir, r) { if (level !== 8 || switching || !curPiece) return; const P = atomPieceAt(curPiece.p + dir); if (P) atomTo(P, dir > 0 ? Math.max(0, r) : P.len + Math.min(-1, r)); }
-const atomPieceAt = (p) => (geneSrc.v && geneSrc.gi === lvGene ? atomPiece(lvGene, geneSrc.v, p) : null);
-function atomTo(P, o) { curPiece = P; mutP0 = P; if (P.part) { lvPart = P.part; lvPiece = -1; } else { lvPart = 'cds'; lvPiece = P.p; } atomS.show(P, o, { keep: true }); atomSites(); if (mutBar.on || tfBar.on) ageRefresh(); else atomPanel(); }
+function stepAtoms(dir, r) { if (level !== 8 || switching || !curPiece) return; if (curPiece.free && !atomPieceAt(curPiece.p + dir)) { freeEnd(dir); return; } const P = atomPieceAt(curPiece.p + dir); if (P) atomTo(P, dir > 0 ? Math.max(0, r) : P.len + Math.min(-1, r)); }
+const atomPieceAt = (p) => (isFree() ? freeNext(p) : geneSrc.v && geneSrc.gi === lvGene ? atomPiece(lvGene, geneSrc.v, p) : null);
+function atomTo(P, o) { curPiece = P; if (P.free) setFree(P); mutP0 = P; if (P.part) { lvPart = P.part; lvPiece = -1; } else { lvPart = 'cds'; lvPiece = P.p; } atomS.show(P, o, { keep: true }); atomSites(); if (mutBar.on || tfBar.on) ageRefresh(); else atomPanel(); }
 // ── methylation at the atoms ── every CpG in view and how many DNA copies carry the methyl group. The arrays of the two layers come first (atF, atM);
 // where they have no value in the chosen tissue or cell, the sequencing of the Human Methylation Atlas fills in (atA), always marked as such
 let atF = null, atM = null, atomNearDone = true, atA = null, atErr = false, atCell = -1; // atCell: the sequenced cell type chosen here or on levels 4–5, −1 = none yet
@@ -2826,7 +2836,7 @@ function atomPanel() { const P = atomS.P, o = Math.round(atomS.cT); if (isUtr(lv
 function atomMethHTML(P, o) {
   const cg = atomS.cpg(o), x = G[lvGene][2] > 21, [a, b] = atomNear(o), nb = (q, d) => (q == null ? '' : `<button type="button" class="ageon anear" data-o="${q}">${d < 0 ? '‹ ' : ''}${(d < 0 ? o - q : q - o).toLocaleString()} bases ${d < 0 ? 'back' : 'on'}${d > 0 ? ' ›' : ''}</button>`), near = !seqOn() && (a != null || b != null) ? `<p class="mnote">Next CpGs an array reads in ${esc(atomNow().who.replace(/, age.*/, '').toLowerCase().replace(/^ips /, 'iPS '))}</p><div class="anears">${nb(a, -1)}${nb(b, 1)}</div>` : '';
   if (cg < 0) return near ? `<section class="sec atomme"><h3>Methylation</h3><p class="summary">This pair is not part of a CpG, the place where our DNA is usually methylated.</p>${near}</section>` : '';
-  const i = atM ? atM.get(cg) : null, about = '<p class="summary">A C followed by a G, a CpG. Enzymes can add a methyl group (one carbon, three hydrogens) to carbon 5 of the C. It points into the major groove and leaves the pairing as it is. The G on the other strand faces a C of its own, so both strands usually carry the mark.</p>', clk = geneSrc.v && geneSrc.v.me && geneSrc.v.me.c ? geneSrc.v.me.c.find((c) => (P.of || P).off(P.plus ? c[1] : c[1] + 1) === cg) : null;
+  const i = atM ? atM.get(cg) : null, about = '<p class="summary">A C followed by a G, a CpG. Enzymes can add a methyl group (one carbon, three hydrogens) to carbon 5 of the C. It points into the major groove and leaves the pairing as it is. The G on the other strand faces a C of its own, so both strands usually carry the mark.</p>', clk = geneSrc.gi === P.gi && geneSrc.v && geneSrc.v.me && geneSrc.v.me.c ? geneSrc.v.me.c.find((c) => (P.of || P).off(P.plus ? c[1] : c[1] + 1) === cg) : null;
   const now = atomMethAt(cg), c = G[lvGene][2], seq = atErr ? '<h4>By sequencing, in ten cell types</h4><p class="mnote warnline">These values could not be loaded. Check your connection. <button type="button" class="linkish seqre">Try again</button></p>' : !atA ? '<p class="mnote">Loading the sequencing data…</p>' : seqRows({ L: atomSeq(cg), t: seqCell(), on: !!now.seq, arr: i != null, made: !!P.of, chr: c === 22 ? 'X' : c === 23 ? 'Y' : c === MT ? 'MT' : '' });
   const solid = '<p class="mnote">On the atoms the methyl group is solid where at least half of the DNA copies carry it and see-through where fewer do. Both strands get the same value: arrays and sequencing count the CpG as one.</p>';
   if (i == null) { const L = atA && atomSeq(cg), C = CELLS[seqCell()], head = !atM || (!atA && !atErr) ? '<b>Loading…</b>' : now.seq ? `<b>${Math.round(now.v * 100)}% in ${C.of}</b>, read by sequencing.` : L && L.some((v) => v >= 0) ? `<b>Not known in ${C.of}</b>: fewer than 5 reads.` : '<b>Not known.</b>';
@@ -2841,8 +2851,8 @@ function atomAaHTML(P, o) {
 }
 function renderAtoms() {
   if (card.querySelector('.atomcard')) card.classList.remove('fresh'); // the card changes quietly while one walks along
-  const S = atomS, P = S.P, o = Math.round(S.cT), b = P.base(o), g = G[P.gi], nm = atomName(P), chr = g[2] === MT ? 'MT' : 'chr' + CHR[g[2]], y = card.classList.contains('open') ? card.scrollTop : 0, keep = !!card.querySelector('.atomcard'); if (!b || !COMPL[b]) { card.innerHTML = `<div class="atomcard"></div><button class="x" aria-label="Back">×</button><h2>${esc(g[0])}</h2><p class="fullname">${b === 'N' ? 'The reference genome has no known letter here.' : 'The letters of this stretch aren’t loaded.'}</p>`; card.querySelector('.x').onclick = goBack; return; }
-  const u = atomUtr(P, o), place = P.part === 'promoter' ? `promoter, ${(P.len - o).toLocaleString()} base${P.len - o > 1 ? 's' : ''} before the start` : P.part ? `termination region, ${(o + 1).toLocaleString()} past the end` : `${u >= 0 ? `${REGION_TITLE[lvPart]}, base ${(u + 1).toLocaleString()} · ` : ''}${nm.toLowerCase()}, base ${(o + 1).toLocaleString()} of ${P.len.toLocaleString()}`;
+  const S = atomS, P = S.P, o = Math.round(S.cT), b = P.base(o), g = G[P.gi], nm = atomName(P), chr = g[2] === MT ? 'MT' : 'chr' + CHR[g[2]], y = card.classList.contains('open') ? card.scrollTop : 0, keep = !!card.querySelector('.atomcard'); if (!b || !COMPL[b]) { card.innerHTML = `<div class="atomcard"></div><button class="x" aria-label="Back">×</button><h2>${esc(P.free ? `${P.chr}:${P.pos(o).toLocaleString()}` : g[0])}</h2><p class="fullname">${b === 'N' ? 'The reference genome has no known letter here.' : 'The letters of this stretch aren’t loaded.'}</p>`; card.querySelector('.x').onclick = goBack; return; }
+  const u = atomUtr(P, o), place = P.free ? freePlace(P, o) : P.part === 'promoter' ? `promoter, ${(P.len - o).toLocaleString()} base${P.len - o > 1 ? 's' : ''} before the start` : P.part ? `termination region, ${(o + 1).toLocaleString()} past the end` : `${u >= 0 ? `${REGION_TITLE[lvPart]}, base ${(u + 1).toLocaleString()} · ` : ''}${nm.toLowerCase()}, base ${(o + 1).toLocaleString()} of ${P.len.toLocaleString()}`;
   const c = COMPL[b], H = hbonds(b), cg = S.cpg(o), F = [['Place', `<span class="mono">${chr}:${P.pos(o).toLocaleString()}</span>`], ['In', place], ['This strand', `${BASE_NAME[b]} (${b})<br>${PURINE[b] ? 'a purine, two rings' : 'a pyrimidine, one ring'}`], ['Other strand', `${BASE_NAME[c]} (${c})<br>${PURINE[c] ? 'a purine, two rings' : 'a pyrimidine, one ring'}`]];
   if (P.cd && P.prot && P.kind(o) === 'c') { const k = P.codon(o), r = residue(P, k), o0 = P.cd.lead + k * 3 - P.cd.from, w = [0, 1, 2].map((i) => P.base(o0 + i) && o0 + i >= P.cd.lead && o0 + i < P.cd.lead + P.cd.len ? P.base(o0 + i) : null); if (r) F.push(['Codon', `${w.every(Boolean) ? `<span class="mono kz">${w.map((x, i) => (o0 + i === o ? `<b>${x}</b>` : x)).join('')}</span> · ` : ''}letter ${o - o0 + 1} of 3`], [r.c === '*' ? 'Stands for' : 'Amino acid', r.c === '*' ? 'stop' : `${r.n} ${k + 1}`]); }
   const hb = H.map((h) => `<li><span class="mono">${h.a}</span> of ${BASE_NAME[b].toLowerCase()} and <span class="mono">${h.b}</span> of ${BASE_NAME[c].toLowerCase()} · ${h.d.toFixed(2)} Å</li>`).join('');
@@ -2850,7 +2860,7 @@ function renderAtoms() {
   card.innerHTML = `<div class="atomcard"></div>
     <button class="x" aria-label="Back">×</button>
     <div class="kicker" style="--c:${BASE_COL_[b]}"><i></i>In focus · one base pair</div>
-    <h2>${b}–${c}</h2><p class="fullname">${esc(g[0])} · ${BASE_NAME[b]} opposite ${BASE_NAME[c].toLowerCase()}</p>${mut}
+    <h2>${b}–${c}</h2><p class="fullname">${esc(P.free ? nm : g[0])} · ${BASE_NAME[b]} opposite ${BASE_NAME[c].toLowerCase()}</p>${mut}
     <dl class="facts">${F.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>
     ${cg >= 0 || ageBar.on || stemBar.on ? me : ''}${atomAaHTML(P, o)}
     <section class="sec"><h3>What holds the pair together</h3><p class="summary">${H.length === 3 ? 'Three hydrogen bonds. A–T pairs have two, one reason why DNA rich in G and C is harder to pull apart.' : 'Two hydrogen bonds. G–C pairs have three, one reason why DNA rich in A and T is easier to pull apart.'} In the helix, neighbouring pairs also lie flat on each other, 3.4 Å apart, and this stacking holds it together even more.</p><ul class="hbl">${hb}</ul></section>
@@ -2869,20 +2879,20 @@ function nextCpg(d) {
   let P = curPiece, o = Math.round(atomS.cT); const at = atomS.cpg(o); if (at >= 0 && d < 0) o = at; if (at >= 0 && d > 0) o = at + 1;
   for (let n = 0; P && n < 9; n++) { for (let x = d > 0 ? o + 1 : o - 1; x >= 0 && x < P.len; x += d) if (P.base(x) === 'C' && P.base(x + 1) === 'G') return { P, o: x }; const Q = atomPieceAt(P.p + d); if (!Q) return null; P = Q; o = d > 0 ? -1 : Q.len; } return null;
 }
-function stepCpg(d) { const q = nextCpg(d); if (!q) { const h = document.getElementById('lvhint'); h.textContent = `No CpG ${d > 0 ? 'after' : 'before'} this one in or beside the gene`; flashHint(); return; } if (q.P === curPiece || q.P.p === curPiece.p) atomS.jump(q.o); else atomTo(q.P, q.o); }
+function stepCpg(d) { const q = nextCpg(d); if (!q) { const h = document.getElementById('lvhint'); h.textContent = `No CpG ${d > 0 ? 'after' : 'before'} this one ${isFree() ? 'in the letters loaded so far' : 'in or beside the gene'}`; flashHint(); return; } if (q.P === curPiece || q.P.p === curPiece.p) atomS.jump(q.o); else atomTo(q.P, q.o); }
 function atomAct(a) { if (level !== 8 || switching) return; if (a === 'cg-' || a === 'cg+') { stepCpg(a === 'cg+' ? 1 : -1); return; } if (a === 'names') atomS.names = !atomS.names; else if (a === 'shape') atomS.setShape(!atomS.helix); atomButtons(); }
 function atomButtons() { atomBar.querySelector('select').value = seqCell(); const q = (a) => atomBar.querySelector(`[data-a="${a}"]`); q('names').textContent = atomS.names ? 'Hide atom names' : 'Show atom names'; q('names').hidden = atomS.helix; q('shape').textContent = atomS.helix ? 'Unwind it' : 'Twist into a helix'; }
 atomBar.addEventListener('click', (e) => { const b = e.target.closest('[data-a]'); if (b) atomAct(b.dataset.a); });
 // dir −1 / +1: the neighbouring piece, or the promoter / termination region past the gene's ends. Pushing the magnifier over an
 // end lands at the near end of the next piece, so a gene can be read from start to finish.
 function stepPiece(dir, through) {
-  if (level !== 6 || !curPiece || switching) return; const q = curPiece.p + dir;
+  if (level !== 6 || !curPiece || switching) return; if (curPiece.free) { stepFree(dir, through); return; } const q = curPiece.p + dir;
   if (q < 0) { if (!through) goPart(lvGene, 'promoter'); return; } if (q >= curPiece.nP) { if (!through) goPart(lvGene, 'terminator'); return; }
   goPiece(lvGene, q, through ? (dir > 0 ? 'start' : 'end') : 'start');
 }
 const PIECE_SUB = { mir: 'The hairpin of a microRNA gene. The mature microRNA, about 22 bases long, is cut out of it.', sno: 'A small RNA gene: a single exon, with nothing to splice.', ex: 'Kept in the mature RNA.', in: 'Copied into RNA, then cut out by the spliceosome before the RNA leaves the nucleus.' };
 function renderPiecePanel() {
-  const P = curPiece; if (!P) return; const g = G[P.gi], grp = GROUPS[g[6]], e = P.isEx ? P.ex[P.i] : null, C = P.cd, chr = g[2] === MT ? 'MT' : 'chr' + CHR[g[2]], nm = pieceName(P.p), total = P.isEx ? P.ex.length : P.ex.length - 1;
+  const P = curPiece; if (!P) return; if (P.free) { renderFreePanel(P); return; } const g = G[P.gi], grp = GROUPS[g[6]], e = P.isEx ? P.ex[P.i] : null, C = P.cd, chr = g[2] === MT ? 'MT' : 'chr' + CHR[g[2]], nm = pieceName(P.p), total = P.isEx ? P.ex.length : P.ex.length - 1;
   const a1 = C ? Math.floor(C.from / 3) + 1 : 0, a2 = C ? Math.min(Math.floor((C.from + C.len - 1) / 3) + 1, Math.floor(C.total / 3) - 1) : 0;
   const F = [['Location', `<span class="mono">${chr}:${P.a.toLocaleString()}–${P.b.toLocaleString()}</span>`], ['Length', fmt(P.len)]], notes = [];
   if (P.known) { let gc = 0, n = 0; P.parts.forEach((q) => { for (const c of q.s) { if (c !== 'N') n++; if (c === 'G' || c === 'C') gc++; } }); F.push(['GC content', `${(gc / Math.max(1, n) * 100).toFixed(0)}%${P.whole ? '' : ' of the bases shown'}`]); if (P.whole) { let k = 0; const s = P.parts[0] ? P.parts[0].s : ''; for (let i = s.indexOf('CG'); i >= 0; i = s.indexOf('CG', i + 2)) k++; F.push(['CpG sites', k.toLocaleString()]); } }
@@ -2940,17 +2950,72 @@ function renderPiecePanel() {
   const lr = card.querySelector('.lettersre'); if (lr) lr.onclick = () => { const v = geneSrc.gi === P.gi && geneSrc.v; if (!v || v.wait) return; lr.textContent = 'Loading…'; wholeIntrons(P.gi, v.st, v); v.more.then(() => { if (level === 6 && lvGene === P.gi && lvPiece === P.p) goPiece(P.gi, P.p, null, true); }); };
   card.querySelectorAll('.cgrow').forEach((b) => b.onclick = () => pieceS.jump(+b.dataset.o));
   card.querySelectorAll('.fgene').forEach((b) => b.onclick = () => goGene(+b.dataset.g));
-  const sb = card.querySelector('.seebend'); if (sb) sb.onclick = () => pieceS.jump(P.top.o);
+  wirePiece(P, own);
+}
+// what the cards of a gene's piece and of DNA without a gene share: the letters, the way to the strongest bend, copying
+function wirePiece(P, own) {
+  const C = P.cd, e = P.isEx ? P.ex[P.i] : null, sb = card.querySelector('.seebend'); if (sb) sb.onclick = () => pieceS.jump(P.top.o);
   // sequence blocks: the same 40-base lines as in the promoter view, one block per bundled stretch
   P.view = own.map((q, j) => {
     const long = q.s.length > 24000, cls = long ? {} : new Array(q.s.length).fill(''), mark = (x, l, c) => { for (let o = Math.max(0, x - q.o); o < Math.min(q.s.length, x - q.o + l); o++) cls[o] = c; };
     if (P.isEx) { if (C) { mark(0, e.lead, 'mk-utr'); mark(P.len - e.trail, e.trail, 'mk-utr'); } P.feats.forEach((f) => { if (f.k === 'atg') mark(f.o, f.len, 'mk-atg'); if (f.k === 'stop') mark(f.o, f.len, 'mk-stop'); if (f.k === 'pas') mark(f.o, f.len, 'mk-pas'); }); }
     else P.feats.forEach((f) => { if (f.k === 'ppt') mark(f.o, f.len, 'mk-ppt'); }), P.feats.forEach((f) => { if (f.k === 'don' || f.k === 'acc') mark(f.o, f.len, 'mk-ss'); if (f.k === 'bp') mark(f.o, f.len, 'mk-bp'); });
-    const V = { seq: q.s, cls, o: q.o, ab: [0, 0] }, box = card.querySelector(`.pcs[data-j="${j}"]`), n = Math.ceil(q.s.length / SEQ_LINE); V.cg = !P.isEx; if (long) return longSeq(V, box, n); let h = ''; for (let l = 0; l < n; l++) h += `<span class="sl">${seqLineHTML(V, l, 0, 0)}</span>`;
+    const V = { seq: q.s, cls, o: q.o, ab: [0, 0], add: P.free ? P.a - 1 : 0 }, box = card.querySelector(`.pcs[data-j="${j}"]`), n = Math.ceil(q.s.length / SEQ_LINE); V.cg = !P.isEx; if (long) return longSeq(V, box, n); let h = ''; for (let l = 0; l < n; l++) h += `<span class="sl">${seqLineHTML(V, l, 0, 0)}</span>`;
     box.innerHTML = `<pre class="dna pseqpre">${h}</pre>`; V.pre = box.firstChild; V.lines = V.pre.children; V.pre.onclick = (ev) => { const b = ev.target.closest('.blk'); if (b) pieceS.jump(V.o + +b.dataset.o + 5); }; return V;
   });
   card.querySelectorAll('.copyrow button').forEach((b) => b.onclick = async () => { const m = card.querySelector('.copyrow .copied'); try { await navigator.clipboard.writeText(own[+b.dataset.s].s); m.textContent = 'Copied'; } catch (err) { m.textContent = 'Copy blocked — select the text instead'; } });
   pieceSeqLens(false); pieceLensRead(); ageRefresh();
+}
+// ── DNA without a gene, letter by letter ── (freedna.js; levels 6 and 8 with G[FREE] as the record; only on a site that has every letter)
+const waitOn = (b, job) => { const t = b.textContent; b.disabled = true; b.textContent = 'Loading…'; Promise.resolve(job).catch((e) => { console.warn(e); b.disabled = false; b.textContent = 'That didn’t load. Try again ›'; }).then((ok) => { if (ok === false) { b.disabled = false; b.textContent = t; } }); };
+let freeTok = 0;
+function setFree(P) { // what the rest of the page needs to know while it is open
+  if (!P.chr) { P.chr = X.name(P.c); P.beside = [besideOf(P, -1), besideOf(P, 1)]; } const same = G[FREE] === P.g; G[FREE] = P.g; lvGene = FREE; lvChr = P.c; lvPart = 'cds'; lvPiece = P.p; curPiece = P; curStruct = null; curPart = null;
+  if (!same) { tfQ = null; seqV = null; } mutBar.on = false; stemBar.on = false; mutSel = null; mutX = null;
+}
+// what lies next to a part: the next part, a gene's promoter or termination region, or null at the end of the chromosome
+function besideOf(P, d) {
+  const S = P.S, k = S.next(P.p, d); if (k >= 0) { const [a, b] = S.part(P.p), [u, v] = S.part(k), gap = d > 0 ? u - b - 1 : a - v - 1; return { k, gap, name: gap ? `Past ${fmt(gap)} unknown` : d > 0 ? 'Read on' : 'Read back' }; }
+  const gi = d > 0 ? S.gr : S.gl; if (gi < 0) return null; const plus = G[gi][5] === 1, part = (d > 0) === plus ? 'promoter' : 'terminator'; return { gi, part, at: part === 'promoter' ? 0 : 999, name: G[gi][0] };
+}
+// opens the letters at a position of DNA that no gene's views have; the promise gives false if something else was opened meanwhile
+function goFree(c, pos, tg = {}) {
+  const tok = ++freeTok, lv = level, pl = place, gi = lvGene; return stretchAt(X, c, pos).then((S) => { if (!S) throw new Error(`no free DNA at ${c}:${pos}`); return freePiece(X, S, S.find(pos)); })
+    .then((P) => { if (tok !== freeTok || switching || level !== lv || place !== pl || lvGene !== gi) return false; openFree(P, pos - P.a, tg); return true; });
+}
+// any position: in a gene's own view if there is one, else here; not: the gene to leave out, when the way leads out of it
+function readAt(c, pos, not = -1) { return spotOf(X, c, pos).then((s) => { if (!s || s.gi === not) return goFree(c, pos); placeFrom = -1; if (s.part) goPart(s.gi, s.part, s.at); else goPiece(s.gi, s.p, s.at); return true; }); }
+function openFree(P, at, tg = {}) { goLevel(6, () => { setFree(P); pieceS.show(P, { at }); renderPiecePanel(); freeAhead(P); }, { gi: -1, c: P.c, piece: P.p, ...tg }); }
+const freeAhead = (P) => [-1, 1].forEach((d) => { const q = P.beside[d < 0 ? 0 : 1]; if (q && q.k >= 0 && !q.gap) freePiece(X, P.S, q.k).then((Q) => { if (!Q.chr) { Q.chr = X.name(Q.c); Q.beside = [besideOf(Q, -1), besideOf(Q, 1)]; } }, () => {}); }); // the parts on either side, so that one can walk on without a wait
+function stepFree(dir, through) {
+  const P = curPiece, q = P.beside[dir < 0 ? 0 : 1]; if (!q) return; if (q.gi >= 0) { if (!through) goPart(q.gi, q.part, q.at); return; } const tok = ++freeTok;
+  freePiece(X, P.S, q.k).then((Q) => { if (tok !== freeTok || level !== 6 || switching || curPiece !== P) return; openFree(Q, dir > 0 ? 'start' : 'end'); }).catch((e) => { console.warn(e); const h = document.getElementById('lvhint'); h.textContent = 'The next letters didn’t load. Check your connection and try again'; flashHint(); });
+}
+function freeNext(p) { const P = curPiece, q = P && P.beside ? P.beside[p < P.p ? 0 : 1] : null; if (!q || !(q.k >= 0) || q.gap || q.k !== p) return null; const Q = freeReady(P.S, q.k); if (Q) { if (!Q.chr) { Q.chr = X.name(Q.c); Q.beside = [besideOf(Q, -1), besideOf(Q, 1)]; } freeAhead(Q); } return Q; }
+function freeEnd(dir) { const q = curPiece.beside[dir < 0 ? 0 : 1], h = document.getElementById('lvhint'); h.textContent = !q ? 'The chromosome ends here' : q.gi >= 0 ? `Here begins what belongs to ${G[q.gi][0]}. Go back one level to open it` : q.gap ? `Here begin ${fmt(q.gap)} that GRCh38 doesn’t know` : 'The next letters are on their way'; flashHint(); if (q && q.k >= 0 && !q.gap) freeAhead(curPiece); }
+function freePlace(P, o) { const p = P.pos(o), I = genesIn(X, P.c, p, p); if (I.length) return `${esc(G[I[0]][0])}, outside the transcript drawn here`; const L = genesBeside(X, P.c, p, p).map((i, k) => [i, i < 0 ? 0 : k ? G[i][3] - p : p - G[i][4]]).filter((x) => x[0] >= 0).sort((a, b) => a[1] - b[1])[0]; return `DNA without a gene${L ? `, ${fmt(L[1])} from ${esc(G[L[0]][0])}` : ''}`; }
+function leaveFree() { const P = curPiece, p = P.pos(Math.max(0, Math.min(P.len - 1, Math.round((level === 8 ? atomS.cT : pieceS.cT) - 0.5)))); goPlace(place && place.c === P.c && place.a <= P.b && place.b >= P.a ? place : { c: P.c, a: p, b: p, kind: 'place' }); }
+// the letter just outside a gene's promoter or termination region, 0 at the end of the chromosome
+function outerOf(Q) { const g = G[Q.gi]; if (!['promoter', 'terminator'].includes(Q.part) || !Q.geo.pieces.length) return 0; const p = (Q.part === 'promoter') === (g[5] === 1) ? Math.min(...Q.geo.pieces.map((x) => x[0])) - 1 : Math.max(...Q.geo.pieces.map((x) => x[1])) + 1; return p >= 1 && p <= CHROMS[g[2]].len ? p : 0; }
+function renderFreePanel(P) {
+  const S = P.S, s = P.parts[0].s, big = (n) => n.toLocaleString(), nm = (i) => `<button type="button" class="gl" data-g="${i}">${esc(G[i][0])}</button>`; let gc = 0, cc = 0, gg = 0, cg = 0, n = 0; for (let i = 0; i < s.length; i++) { const x = s[i]; if (x !== 'N') n++; if (x === 'C') { cc++; if (s[i + 1] === 'G') cg++; } else if (x === 'G') gg++; } gc = cc + gg;
+  const F = [['Length', fmt(P.len)], ['GC content', n ? `${(gc / n * 100).toFixed(0)}%` : '–'], ['CpG sites', `${big(cg)}${cc && gg ? ` · obs/exp ${(cg * n / (cc * gg)).toFixed(2)}` : ''}`], ['Predicted bends ≥ 25°', P.own.length ? `${big(P.own.length)}${P.own.length > 2 ? ` · one per ${fmt(Math.round(P.len / P.own.length))}` : ''}` : 'None']]; if (P.unknown) F.push(['Unknown letters (N)', big(P.unknown)]);
+  const btn = (q, d) => (q ? `<button data-d="${d}">${d < 0 ? '‹ ' : ''}${esc(q.name)}${d > 0 ? ' ›' : ''}</button>` : ''), sides = S.gl >= 0 && S.gr >= 0 ? `between ${nm(S.gl)} and ${nm(S.gr)}` : S.gl >= 0 ? `after ${nm(S.gl)}, the last gene here` : S.gr >= 0 ? `before ${nm(S.gr)}, the first gene here` : '';
+  card.innerHTML = `
+    <button class="x" aria-label="Back">×</button>
+    <div class="kicker" style="--c:#7fb8ff"><i></i>In focus · ${P.nm}</div>
+    <h2 class="plh">${P.chr}:${big(P.a)}–${big(P.b)}</h2>
+    <p class="fullname">${sides ? `It lies ${sides}. ` : ''}${S.K > 1 ? `Part ${big(P.p + 1)} of ${big(S.K)} of this stretch of ${fmt(S.n)}. ` : ''}${P.unknown ? 'All known letters' : 'All letters'} are here, read along the + strand.</p>${P.longer.length ? `<p class="mnote">${P.longer.slice(0, 3).map(nm).join(', ')}${P.longer.length > 3 ? ` and ${P.longer.length - 3} more` : ''} reach${P.longer.length === 1 ? 'es' : ''} into it with other transcripts. This page draws one for each gene, Ensembl’s canonical one.</p>` : ''}
+    <div class="pnav">${btn(P.beside[0], -1)}${btn(P.beside[1], 1)}</div>
+    <dl class="facts">${F.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>
+    <section class="sec lenssec"><h3>Under the magnifier</h3><div class="lensread"></div></section>
+    <section class="sec"><h3>How it bends <span class="badge">predicted</span></h3><p class="summary pnote">${P.own.length ? `The model finds ${big(P.own.length)} bend${P.own.length > 1 ? 's' : ''} of 25° or more here. The pink Vs under the overview mark ${P.own.length > pieceS.veeL.length ? 'the strongest in each small stretch' : 'each one'}, opened to the bend’s angle.` : 'The model finds no bend of 25° or more here. The helix still wavers a little from base to base.'} Every step of the helix takes its own tilt and twist from its two bases.</p>${P.top ? `<button class="seebend">Go to the strongest bend (${Math.round(P.top.deg)}°) ›</button>` : ''}</section>
+    <section class="sec meth"><h4>Methylation</h4><div class="agebox4"></div></section>
+    <section class="sec"><h3>Full sequence <span class="badge">${fmt(P.len)}</span></h3><div class="seqbox pseq"><div class="seqmeta">DNA, 5′→3′ on the + strand · <span class="cg">CpG</span> · <span class="inlens">under the magnifier</span> · click a block to go there</div><div class="pcs" data-j="0"></div><div class="copyrow"><button data-s="0">Copy sequence</button><span class="copied"></span></div></div></section>
+    <section class="sec"><h3>${P.longer.length ? 'What else is here?' : 'Is there nothing here?'}</h3><p class="summary">${P.longer.length ? '' : 'No gene that this page shows. '}This page leaves out most pseudogenes and genes that are not confirmed, so there may be one of those. DNA between genes also holds enhancers and places where transcription factors attach; those known here are listed above. About half of our genome is made of repeats, which are not marked here.</p></section>
+    <p class="source">Letters: GRCh38 reference (GenBank GCA_000001405.15), not one person’s DNA. Genes: GENCODE 50. Bends: wedge model (Bolshoy et al., PNAS 1991).</p>`;
+  card.classList.add('open'); card.scrollTop = 0; card.querySelector('.x').onclick = goBack; card.querySelectorAll('.pnav button').forEach((b) => b.onclick = () => stepPiece(+b.dataset.d)); card.querySelectorAll('.gl[data-g]').forEach((b) => (b.onclick = () => goGene(+b.dataset.g)));
+  wirePiece(P, P.parts);
 }
 function lowerBoundG(c, pos) { let lo = chrFirst[c], hi = lo + chrTotal[c]; while (lo < hi) { const m = (lo + hi) >> 1; if (G[m][3] < pos) lo = m + 1; else hi = m; } return lo; }
 // a sequence too long to lay out in full: only the lines in view exist, on a sheet as tall as all of them
@@ -2960,12 +3025,12 @@ function longSeq(V, box, n) {
   const pre = box.querySelector('pre'), part = box.querySelector('.part'), at = box.querySelector('.seqat'), inp = box.querySelector('input'); let i0 = -1, i1 = -1; V.long = true; V.pre = pre;
   V.draw = (force) => {
     const t = pre.scrollTop, h = pre.clientHeight || 300, a = Math.max(0, Math.floor(t / SEQ_H) - 12), b = Math.min(n, Math.ceil((t + h) / SEQ_H) + 12), v0 = Math.max(0, Math.floor((t - 6) / SEQ_H)), v1 = Math.min(n, Math.floor((t + h - 6) / SEQ_H));
-    at.textContent = `Letters ${(V.o + v0 * SEQ_LINE + 1).toLocaleString()}–${Math.min(V.o + V.seq.length, V.o + v1 * SEQ_LINE).toLocaleString()}`; if (!force && a === i0 && b === i1) return; i0 = a; i1 = b;
+    at.textContent = `${V.add ? '' : 'Letters '}${(V.add + V.o + v0 * SEQ_LINE + 1).toLocaleString()}–${(V.add + Math.min(V.o + V.seq.length, V.o + v1 * SEQ_LINE)).toLocaleString()}`; if (!force && a === i0 && b === i1) return; i0 = a; i1 = b;
     let s = ''; for (let l = a; l < b; l++) s += `<span class="sl">${seqLineHTML(V, l, V.ab[0], V.ab[1])}</span>`; part.style.transform = `translateY(${a * SEQ_H}px)`; part.innerHTML = s;
   };
   V.center = (l, smooth) => { const top = Math.max(0, Math.round(l * SEQ_H - (pre.clientHeight - SEQ_H) / 2)); if (top === V.top) return; V.top = top; pre.scrollTo({ top, behavior: smooth && Math.abs(top - pre.scrollTop) < 1500 ? 'smooth' : 'auto' }); };
   pre.addEventListener('scroll', () => V.draw(false), { passive: true }); pre.onclick = (ev) => { const b = ev.target.closest('.blk'); if (b) pieceS.jump(V.o + +b.dataset.o + 5); };
-  inp.onkeydown = (e) => { if (e.key !== 'Enter') return; const k = parseInt(inp.value.replace(/[^0-9]/g, ''), 10); if (k >= 1) { pieceS.jump(Math.min(V.o + V.seq.length, k) - 1); inp.blur(); } }; V.draw(true); return V;
+  inp.onkeydown = (e) => { if (e.key !== 'Enter') return; const k = parseInt(inp.value.replace(/[^0-9]/g, ''), 10) - V.add; if (k >= 1 || (V.add && k === k)) { pieceS.jump(Math.max(1, Math.min(V.o + V.seq.length, k)) - 1); inp.blur(); } }; V.draw(true); return V;
 }
 function pieceSeqLens(smooth) {
   const P = curPiece; if (!P || !P.view) return; const [s, t] = pieceS.window();
@@ -2980,7 +3045,7 @@ function pieceSeqLens(smooth) {
 function pieceLensRead() {
   const P = curPiece, box = card.querySelector('.lensread'); if (!P || !box) return; const [s, t] = pieceS.window(), a = Math.max(P.dMin, s), b = Math.min(P.dMax, t), CM = { A: 'T', T: 'A', G: 'C', C: 'G', N: 'N' };
   const x = Math.max(0, s), y = Math.min(P.len, t), sites = P.own.filter((q) => q.o >= s && q.o < t), inside = P.feats.filter((f) => f.k !== 'junc' && f.o + f.len > s && f.o < t).map((f) => f.short || f.label);
-  const meta = `Bases ${(x + 1).toLocaleString()}–${y.toLocaleString()}${sites.length ? ` · bend${sites.length > 1 ? 's' : ''} of ${sites.map((q) => `${Math.round(q.deg)}°`).join(' and ')}` : ' · no bend of 25° or more'}${inside.length ? ` · ${inside.join(', ')}` : ''}`;
+  const meta = `${P.free ? `${P.chr}:${P.pos(x).toLocaleString()}–${P.pos(y - 1).toLocaleString()}` : `Bases ${(x + 1).toLocaleString()}–${y.toLocaleString()}`}${sites.length ? ` · bend${sites.length > 1 ? 's' : ''} of ${sites.map((q) => `${Math.round(q.deg)}°`).join(' and ')}` : ' · no bend of 25° or more'}${inside.length ? ` · ${inside.join(', ')}` : ''}`;
   let any = false, top = '', bot = '', aa = ''; for (let o = a; o < b; o++) { const c = P.base(o), out = o < 0 || o >= P.len ? ' out' : ''; if (c) any = true; top += `<i class="b${c || 'N'}${out}">${c || '·'}</i>`; bot += `<i class="b${c ? CM[c] : 'N'}${out}">${c ? CM[c] : '·'}</i>`; if (P.cd && P.prot) { const k = P.codon(o), r = !out && k >= 0 ? residue(P, k) : null, m = r && (o - P.cd.lead + P.cd.from) % 3 === 1; aa += m ? `<i style="color:${r.col}">${r.c}</i>` : ' '; } }
   box.innerHTML = `<div class="lensmeta">${meta}</div>${any ? `<div class="lensseq">${aa.trim() ? `<span class="lab">aa</span><span class="aarow">${aa}</span><br>` : ''}<span class="lab">5′</span>${top}<span class="lab">3′</span><br><span class="lab">3′</span>${bot}<span class="lab">5′</span></div>${s < 0 || t > P.len ? '<p class="mnote">Dimmed bases belong to the neighbouring piece.</p>' : ''}` : `<p class="mnote">${P.loading ? 'Loading the bases…' : 'The letters of this stretch aren’t loaded. The helix here turns with the predicted bends.'}</p>`}`;
 }
@@ -2996,7 +3061,7 @@ const ageBar = new AgeBar({
 // the zoomed scale of the pins: one for the whole gene as drawn, in the chosen tissue; null = heights on 0–100%
 let ageZ = { k: '' };
 function ageZoom() {
-  if (ageBar.mode !== 'change' || !ageF || lvGene < 0) return null; const k = `${lvGene}/${ageBar.t}`;
+  if (ageBar.mode !== 'change' || !ageF || noGene()) return null; const k = `${isFree() ? G[FREE][0] : lvGene}/${ageBar.t}`;
   if (ageZ.k !== k || ageZ.F !== ageF) { const g = G[lvGene], own = geneS.g === g; ageZ = { k, F: ageF, r: spanOf(ageF, own ? geneS.lo : g[3] - 1000, own ? geneS.hi : g[4] + 1000, ageBar.t), from: TIS[ageBar.t].lo }; } return ageZ;
 }
 const noMref = () => { if (mrefSel >= 0) { mrefSel = -1; if (level === 4) applyMref4(); else if (level === 5 && curPart) applyMref(); } };
@@ -3006,7 +3071,7 @@ const ageScenes = () => [geneS, exonS, regionS, pieceS, atomS].filter(Boolean), 
 function paintAge() { if (geneS && geneS.age) geneS.trackW = 0; } // the beads take their colours every frame; the strip is drawn on demand
 // where the measured CpGs of the current view sit: genomic range and a map into the scene's own coordinates
 function agePlace(raw) { // raw: a position is a base, not a CpG
-  const st = curStruct, gi = lvGene; if (gi < 0) return null; const C1 = (plus, pos) => (plus || raw ? pos : pos + 1); // the C on the gene's own strand
+  const st = curStruct, gi = lvGene; if (noGene()) return null; const C1 = (plus, pos) => (plus || raw ? pos : pos + 1); // the C on the gene's own strand
   if (level === 4 && geneS.g === G[gi]) return { S: geneS, lo: geneS.lo, hi: geneS.hi, map: (p) => { const t = geneS.tOf(p); return t < 0 || t > geneS.len ? null : t; } };
   if (level === 5 && lvPart !== 'cds' && curPart && curPart.gi === gi) { const g = curPart.geo; return { S: regionS, lo: Math.min(...g.pieces.map((q) => q[0])) - 1, hi: Math.max(...g.pieces.map((q) => q[1])), map: (p) => { const o = toOffset(g, C1(g.plus, p)); return o < 0 ? null : o; } }; }
   if (deep() && curPiece && curPiece.gi === gi) { const P = curPiece; return { S: deepS(), lo: P.a - 1, hi: P.b, map: (p) => { const o = P.off(C1(P.plus, p)); return o < 0 || o >= P.len ? null : o; } }; }
@@ -3022,7 +3087,7 @@ async function ageRefresh() {
   if (mutBar.on) { renderAgeCard(); renderStemCard(); mutRefresh(tok); return; } mutBar.paint(); renderMutCard();
   if (level === 8) { if (!stemBar.on) stemBar.paint(); atomLayer(); return; }
   if (stemBar.on) { renderAgeCard(); stemRefresh(tok); return; } stemBar.paint(); renderStemCard();
-  if (!ageBar.on || level < 4 || level >= 7 || lvGene < 0) { renderAgeCard(); return; }
+  if (!ageBar.on || level < 4 || level >= 7 || noGene()) { renderAgeCard(); return; }
   if (ageBar.seq >= 0) { seqRefresh(tok); return; }
   ageBar.none(G[lvGene][2] > 21 ? 'No ages here: neither study reports X, Y or mitochondrial CpGs. Choose a sequenced cell type instead' : ''); ageErr = false; let F = null; try { F = await ageFile(G[lvGene][2]); } catch (e) { ageErr = true; } if (tok !== ageTok) return;
   const W = agePlace(); ageF = F; ageS = F && W ? sitesIn(F, W.lo, W.hi, W.map) : null; if (!F || !W) { renderAgeCard(); return; }
@@ -3229,13 +3294,13 @@ function enhStretch() {
 }
 let enhNoteK = '';
 function renderEnhNote() {
-  if (switching && level === 9 || level < 4 || level === 7 || level === 9 || lvGene < 0 || !card.querySelector('h2')) return; const ref = card.querySelector('.tfsec') || card.querySelector('.mutsec'); if (!ref || ref.hidden && !card.querySelector('.tfsec')) return; let s = card.querySelector('.enhsec'); if (!s) { s = document.createElement('section'); s.className = 'sec enhsec'; s.hidden = true; }
-  const low = tfBar.on ? [...card.querySelectorAll('.sec')].filter((e) => e !== s).pop() : ref; if (low && low.nextElementSibling !== s) low.after(s); const gi = lvGene, r = enhStretch(), key = `${gi}/${level}/${r}`; if (s.dataset.k === key) return; s.dataset.k = key; const c = G[gi][2], me = () => s.isConnected && s.dataset.k === key, nm = (x) => `<b>${esc(G[x.g][0])}</b>`;
+  if (switching && level === 9 || level < 4 || level === 7 || level === 9 || noGene() || !card.querySelector('h2')) return; const ref = card.querySelector('.tfsec') || card.querySelector('.mutsec'); if (!ref || ref.hidden && !card.querySelector('.tfsec')) return; let s = card.querySelector('.enhsec'); if (!s) { s = document.createElement('section'); s.className = 'sec enhsec'; s.hidden = true; }
+  const free = lvGene === FREE, low = tfBar.on ? [...card.querySelectorAll('.sec')].filter((e) => e !== s).pop() : ref; if (low && low.nextElementSibling !== s) low.after(s); const gi = lvGene, r = enhStretch(), key = `${gi}/${level}/${r}`; if (s.dataset.k === key) return; s.dataset.k = key; const c = G[gi][2], me = () => s.isConnected && s.dataset.k === key, nm = (x) => `<b>${esc(G[x.g][0])}</b>`;
   if (level === 4) { enhTable().then((T) => { if (!me()) return; const t = T.of(gi); s.hidden = !t; if (!t) return; const far = Math.max(Math.abs(t.lo), Math.abs(t.hi)); s.innerHTML = `<h3>Enhancers</h3><p class="summary"><b>${t.n.toLocaleString()} stretch${t.n === 1 ? '' : 'es'} of DNA</b> ${t.n === 1 ? 'is' : 'are'} predicted to help switch ${esc(G[gi][0])} on, from up to ${fmt(far)} away.</p><button type="button" class="ageon enhopen">See them around the gene ›</button>`; s.querySelector('.enhopen').onclick = () => goEnh(gi); }).catch(() => {}); return; }
-  if (!r) { s.hidden = true; return; } enhIn(c, r[0], r[1]).then((L) => { if (!me()) return; s.hidden = !L.length && level === 8; if (s.hidden) return; const own = L.filter((e) => e.L.some((x) => x.g === gi)), what = level === 8 ? 'This base pair' : `Th${level === 6 ? `is ${curPiece.isEx ? 'exon' : 'intron'}` : 'is stretch'}`;
-    if (!L.length) { s.innerHTML = `<h3>Enhancers</h3><p class="mnote">No predicted enhancer in this ${level === 6 ? (curPiece.isEx ? 'exon' : 'intron') : 'part'}.</p>`; return; }
+  if (!r) { s.hidden = true; return; } enhIn(c, r[0], r[1]).then((L) => { if (!me()) return; s.hidden = !L.length && level === 8; if (s.hidden) return; const own = L.filter((e) => e.L.some((x) => x.g === gi)), what = level === 8 ? 'This base pair' : `Th${free ? 'is stretch' : level === 6 ? `is ${curPiece.isEx ? 'exon' : 'intron'}` : 'is stretch'}`;
+    if (!L.length) { s.innerHTML = `<h3>Enhancers</h3><p class="mnote">No predicted enhancer in this ${free ? 'stretch' : level === 6 ? (curPiece.isEx ? 'exon' : 'intron') : 'part'}.</p>`; return; }
     const acts = (e) => `${e.L.slice(0, 3).map(nm).join(', ')}${e.L.length > 3 ? ` and ${e.L.length - 3} more` : ''}`, top = [...L].sort((a, b) => b.L[0].n - a.L[0].n).slice(0, 5); s.innerHTML = level === 8 ? `<h3>Enhancer</h3><p class="summary">This base pair lies in an enhancer. It is predicted to act on ${acts(L[0])}.</p><button type="button" class="ageon" data-n="0">See it with its genes ›</button>`
-      : `<h3>Enhancers</h3><p class="summary">${what} holds <b>${L.length.toLocaleString()} predicted enhancer${L.length === 1 ? '' : 's'}</b>, ${own.length ? `${own.length === L.length ? (L.length === 1 ? 'acting' : 'all of them acting') : `${own.length.toLocaleString()} of them acting`} on ${esc(G[gi][0])} itself` : 'for other genes only'}.</p>${top.map((e, i) => `<button type="button" class="enhin" data-n="${i}"><span class="mono">${e.s.toLocaleString()}</span><em>acts on ${acts(e)}</em></button>`).join('')}${L.length > 5 ? '<p class="mnote">The five seen in the most cell types.</p>' : ''}`;
+      : `<h3>Enhancers</h3><p class="summary">${what} holds <b>${L.length.toLocaleString()} predicted enhancer${L.length === 1 ? '' : 's'}</b>${free ? '' : ', '}${free ? '' : own.length ? `${own.length === L.length ? (L.length === 1 ? 'acting' : 'all of them acting') : `${own.length.toLocaleString()} of them acting`} on ${esc(G[gi][0])} itself` : 'for other genes only'}.</p>${top.map((e, i) => `<button type="button" class="enhin" data-n="${i}"><span class="mono">${e.s.toLocaleString()}</span><em>acts on ${acts(e)}</em></button>`).join('')}${L.length > 5 ? '<p class="mnote">The five seen in the most cell types.</p>' : ''}`;
     s.querySelectorAll('[data-n]').forEach((b) => (b.onclick = () => { const e = (level === 8 ? L : top)[+b.dataset.n], to = e.L.some((x) => x.g === gi) ? gi : e.L[0].g; goEnh(to, { acc: e.acc }); })); }).catch(() => { s.hidden = true; });
 }
 // ── transcription factors ── (levels 4–6 and 8; places, bar and card in tf.js, the proteins in tfscene.js)
@@ -3245,7 +3310,7 @@ const tfBar = ageBar.tf = new TfBar({ host: ageBar.el,
   onFilter: () => { tfAll = {}; ageRefresh(); }, onStep: (d) => tfStep(d) });
 const tfChr = () => { const c = G[lvGene][2]; return c === MT ? 'MT' : 'chr' + CHR[c]; }, tfLetters = () => level === 6 || level === 8 || (level === 5 && lvPart !== 'cds');
 async function tfRefresh(tok) {
-  if (level < 4 || level === 7 || level === 9 || lvGene < 0) { tfBar.paint(); renderTfCard(); return; }
+  if (level < 4 || level === 7 || level === 9 || noGene()) { tfBar.paint(); renderTfCard(); return; }
   const gi = lvGene, g = G[gi], c = g[2]; tfErr = false; if (!tfQ || tfQ.gi !== gi) { tfBar.paint({ msg: 'Loading…' }); tfQ = null; renderTfCard(); }
   if (!tfQ) { let L = null, D = null; try { [L, D] = await Promise.all([tfIn(c, g[3] - 1030, g[4] + 1030), tfTable()]); } catch (e) { console.warn(e); tfErr = true; } if (tok !== ageTok) return; if (tfErr) { tfBar.paint({ msg: 'The places could not be loaded. Close this and try again' }); renderTfCard(); return; } tfQ = { gi, L, D }; }
   const W = agePlace(true), D = tfQ.D; if (!W) { tfI = []; tfTot = 0; tfBy = []; tfBar.paint({ msg: 'Loading…' }); renderTfCard(); return; }
@@ -3279,7 +3344,7 @@ function goTf(gi, v) {
   }).catch((e) => console.warn(e));
 }
 function tfSection() {
-  if (level < 4 || level === 7 || level === 9 || lvGene < 0 || !card.querySelector('h2')) return null; let s = card.querySelector('.tfsec'); if (!s) { s = document.createElement('section'); s.className = 'sec tfsec'; }
+  if (level < 4 || level === 7 || level === 9 || noGene() || !card.querySelector('h2')) return null; let s = card.querySelector('.tfsec'); if (!s) { s = document.createElement('section'); s.className = 'sec tfsec'; }
   const top = card.querySelector('.pnav') || card.querySelector('.ovchip') || card.querySelector('.fullname'); if (tfBar.on) { if (top && top.nextElementSibling !== s) top.after(s); return s; }
   const mut = card.querySelector('.mutsec'), low = card.querySelector('.agebox4'), sec = low && low.closest('.sec, .meth'), ex = card.querySelector('.expr'); if (mut) { if (mut.nextElementSibling !== s) mut.after(s); } else if (ex) { if (ex.previousElementSibling !== s) ex.before(s); } else if (sec) { if (sec.previousElementSibling !== s) sec.before(s); } else return null; return s;
 }
@@ -3516,4 +3581,4 @@ load().catch((e) => {
   document.getElementById('loadmsg').textContent = 'Could not load the gene data: ' + e.message;
   console.error(e);
 });
-window.__debug = { get chromS() { return chromS; }, strandTo(c, bp) { f = clampF(bpToS(c, bp)); fVel = 0; tween = null; disposeAll(); for (let i = 0; i < 6; i++) updateChunks(); camSide = sideAt(f); cameraTargets(); camera.position.copy(posTmp); camLook.copy(lookTmp); camera.up.copy(upTmp); }, setWhole, get whole() { return WHOLE; }, get gaps() { return GAPS; }, goPlace: (q) => goPlace(q), X, regionFiles, geneFiles, listFiles, findRs, findCg, parsePlace, spotOf, get place() { return place; }, goEnh, enhBar, enhPick, enhStep, enhBring, get enhS() { return enhS; }, get enh() { return enhQ; }, tfBar, tfPick, tfStep, goTf, tfIn, tfTable, get tf() { return { Q: tfQ, I: tfI, A: tfA, sel: tfSel, err: tfErr, tot: tfTot, by: tfBy }; }, ageFile, atomMethAt, atomSeq, atomArr, atlasOf, pickCell, seqCell, get atSeq() { return atA; }, stemBar, get stem() { return { F: stemF, S: stemS, prom: stemProm() }; }, stemData, rnaOf, promOf, stemReading: reading, goMut, mutBar, get mut() { return { Q: mutQ, sel: mutSel, X: mutX, P0: mutP0, on: mutSwapped(), I: mutI, note: mutNote }; }, mutSwap, mutStep, mutFamous: FAMOUS, step(n = 1, dt = 0.05, draw = true) { for (let i = 0; i < n; i++) { const now = performance.now(); if (trans) { trans.t0 = -1e9; transFrame(dt, now); } else stepLevel(level, dt, now); } if (draw && !trans) drawLevel(level); }, farScreen() { const [n0, n1] = sWindow(); camera.updateMatrixWorld(); for (const ci of chunks.keys()) { if (ci >= n0 && ci <= n1) continue; for (let x = ci * CHUNK; x < ci * CHUNK + CHUNK; x += 3) { axisAt(x, _v); if (camera.position.distanceTo(_v) > 120) continue; const q = _v.project(camera); if (q.z < 1 && Math.abs(q.x) < 0.6 && Math.abs(q.y) < 0.6) return [(q.x * 0.5 + 0.5) * innerWidth, (-q.y * 0.5 + 0.5) * innerHeight, x]; } } return null; }, get ov() { return ov; }, get geneS() { return geneS; }, get exonS() { return exonS; }, get pieceS() { return pieceS; }, get teloS() { return teloS; }, get atomS() { return atomS; }, goAtoms, goTelo, goChromosome, goStrand, get regionS() { return regionS; }, ageBar, goAge, get age() { return { F: ageF, S: ageS, A: ageA, sel: ageSel }; }, get piece() { return curPiece; }, goPiece, stepPiece, goBack, get switching() { return switching; }, farInfo() { const [n0, n1] = sWindow(), out = []; for (const ci of chunks.keys()) { if (ci >= n0 && ci <= n1) continue; let best = Infinity, ng = 0; for (let k = lowerBound(pos, ci * CHUNK), e = lowerBound(pos, (ci + 1) * CHUNK); k < e; k++) { ng++; anchorOf(k, _v); best = Math.min(best, camera.position.distanceTo(_v)); } let ad = Infinity; for (let x = ci * CHUNK; x < ci * CHUNK + CHUNK; x += 5) ad = Math.min(ad, camera.position.distanceTo(axisAt(x, _v))); out.push([ci, ng, Math.round(best), Math.round(ad)]); } return { win: [n0, n1], far: out }; }, get f() { return f; }, set f(v) { f = v; }, selectGene, goGene, goPart, goExons, get level() { return level; }, get scene() { return activeScene(); }, flyTo, get G() { return G; }, get cell() { return cell; }, axisAt: (s) => axisAt(s, new THREE.Vector3()).toArray(), get segs() { return segs; }, get cam() { return camera.position.toArray(); }, proj: (ds) => { const v = axisAt(f + ds, new THREE.Vector3()).project(camera); return [Math.round((v.x + 1) / 2 * innerWidth), Math.round((1 - v.y) / 2 * innerHeight), +v.z.toFixed(3)]; }, get chunks() { return [...chunks.keys()]; }, jumpTo, pickAll, get jump() { return jump; }, get FOLD() { return FOLD; }, chrAtS, sToBp, bpToS: (c, b) => bpToS(c, b), get chrStart() { return chrStart; }, get chrEnd() { return chrEnd; }, get camLook() { return camLook.toArray(); } };
+window.__debug = { get chromS() { return chromS; }, strandTo(c, bp) { f = clampF(bpToS(c, bp)); fVel = 0; tween = null; disposeAll(); for (let i = 0; i < 6; i++) updateChunks(); camSide = sideAt(f); cameraTargets(); camera.position.copy(posTmp); camLook.copy(lookTmp); camera.up.copy(upTmp); }, setWhole, get whole() { return WHOLE; }, get gaps() { return GAPS; }, goPlace: (q) => goPlace(q), X, regionFiles, geneFiles, listFiles, findRs, findCg, parsePlace, spotOf, get place() { return place; }, goEnh, enhBar, enhPick, enhStep, enhBring, get enhS() { return enhS; }, get enh() { return enhQ; }, tfBar, tfPick, tfStep, goTf, tfIn, tfTable, get tf() { return { Q: tfQ, I: tfI, A: tfA, sel: tfSel, err: tfErr, tot: tfTot, by: tfBy }; }, ageFile, atomMethAt, atomSeq, atomArr, atlasOf, pickCell, seqCell, get atSeq() { return atA; }, stemBar, get stem() { return { F: stemF, S: stemS, prom: stemProm() }; }, stemData, rnaOf, promOf, stemReading: reading, goMut, mutBar, get mut() { return { Q: mutQ, sel: mutSel, X: mutX, P0: mutP0, on: mutSwapped(), I: mutI, note: mutNote }; }, mutSwap, mutStep, mutFamous: FAMOUS, step(n = 1, dt = 0.05, draw = true) { for (let i = 0; i < n; i++) { const now = performance.now(); if (trans) { trans.t0 = -1e9; transFrame(dt, now); } else stepLevel(level, dt, now); } if (draw && !trans) drawLevel(level); }, farScreen() { const [n0, n1] = sWindow(); camera.updateMatrixWorld(); for (const ci of chunks.keys()) { if (ci >= n0 && ci <= n1) continue; for (let x = ci * CHUNK; x < ci * CHUNK + CHUNK; x += 3) { axisAt(x, _v); if (camera.position.distanceTo(_v) > 120) continue; const q = _v.project(camera); if (q.z < 1 && Math.abs(q.x) < 0.6 && Math.abs(q.y) < 0.6) return [(q.x * 0.5 + 0.5) * innerWidth, (-q.y * 0.5 + 0.5) * innerHeight, x]; } } return null; }, get ov() { return ov; }, get geneS() { return geneS; }, get exonS() { return exonS; }, get pieceS() { return pieceS; }, get teloS() { return teloS; }, get atomS() { return atomS; }, goAtoms, goTelo, goChromosome, goStrand, get regionS() { return regionS; }, ageBar, goAge, get age() { return { F: ageF, S: ageS, A: ageA, sel: ageSel }; }, get piece() { return curPiece; }, goPiece, stepPiece, goFree, readAt, stretchAt: (c, p) => stretchAt(X, c, p), anyLetters, ALL, goBack, get switching() { return switching; }, farInfo() { const [n0, n1] = sWindow(), out = []; for (const ci of chunks.keys()) { if (ci >= n0 && ci <= n1) continue; let best = Infinity, ng = 0; for (let k = lowerBound(pos, ci * CHUNK), e = lowerBound(pos, (ci + 1) * CHUNK); k < e; k++) { ng++; anchorOf(k, _v); best = Math.min(best, camera.position.distanceTo(_v)); } let ad = Infinity; for (let x = ci * CHUNK; x < ci * CHUNK + CHUNK; x += 5) ad = Math.min(ad, camera.position.distanceTo(axisAt(x, _v))); out.push([ci, ng, Math.round(best), Math.round(ad)]); } return { win: [n0, n1], far: out }; }, get f() { return f; }, set f(v) { f = v; }, selectGene, goGene, goPart, goExons, get level() { return level; }, get scene() { return activeScene(); }, flyTo, get G() { return G; }, get cell() { return cell; }, axisAt: (s) => axisAt(s, new THREE.Vector3()).toArray(), get segs() { return segs; }, get cam() { return camera.position.toArray(); }, proj: (ds) => { const v = axisAt(f + ds, new THREE.Vector3()).project(camera); return [Math.round((v.x + 1) / 2 * innerWidth), Math.round((1 - v.y) / 2 * innerHeight), +v.z.toFixed(3)]; }, get chunks() { return [...chunks.keys()]; }, jumpTo, pickAll, get jump() { return jump; }, get FOLD() { return FOLD; }, chrAtS, sToBp, bpToS: (c, b) => bpToS(c, b), get chrStart() { return chrStart; }, get chrEnd() { return chrEnd; }, get camLook() { return camLook.toArray(); } };

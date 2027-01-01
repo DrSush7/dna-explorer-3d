@@ -25,7 +25,7 @@ export class Beads {
   ruler(layer, cam, p, u, minX = 76) {
     const Z = this.Z, e = this.rule; if (!Z) { e.style.display = 'none'; return; } if (e.parentNode !== layer) layer.appendChild(e); e.style.display = '';
     const at = (h) => px(_a.copy(p).addScaledVector(u, this.tall * h), cam), [x, y0] = at(MID), [, y1] = at(MID + AMP), [, y2] = at(MID - AMP), h = Math.abs(y2 - y1) / 2, any = this.pick.some((b) => this.A.chg(b.k)), key = `${Z.r}/${Z.from}/${any}`;
-    if (this.ruleT !== key) { this.ruleT = key; const [a, i, t, m, b] = e.children; t.textContent = any ? `+${Z.r} points` : ''; b.textContent = any ? `−${Z.r}` : ''; m.textContent = any ? `age ${Z.from}` : ''; i.style.display = any ? '' : 'none'; a.textContent = !Z.r ? 'No CpG of this gene changes clearly here' : any ? '' : 'No clear change with age here'; }
+    if (this.ruleT !== key) { this.ruleT = key; const [a, i, t, m, b] = e.children; t.textContent = any ? `+${Z.r} points` : ''; b.textContent = any ? `−${Z.r}` : ''; m.textContent = any ? `age ${Z.from}` : ''; i.style.display = any ? '' : 'none'; a.textContent = !Z.r ? 'No CpG changes clearly here' : any ? '' : 'No clear change with age here'; }
     e.style.transform = `translate(${Math.max(minX, x).toFixed(1)}px,${y0.toFixed(1)}px)`; if (Math.abs((this.ruleH || 0) - h) > 0.3) { this.ruleH = h; e.style.setProperty('--h', `${h.toFixed(1)}px`); }
   }
   get big() { return innerWidth < 700 ? 1.9 : 1; } // a phone shows the same scene much smaller

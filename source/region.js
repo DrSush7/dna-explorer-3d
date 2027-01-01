@@ -380,7 +380,7 @@ export class RegionScene {
   wait(on) { if (this.atomGo) this.atomGo.textContent = on ? 'Loading…' : 'See the atoms ›'; }
   jump(o) { this.cT = THREE.MathUtils.clamp(o, this.N / 2, Math.max(this.N / 2, this.len - this.N / 2)); }
   panBy(d) { this.cT = THREE.MathUtils.clamp(this.cT + d * Math.max(1.6, this.len / 260), this.N / 2, Math.max(this.N / 2, this.len - this.N / 2)); }
-  window() { const s = Math.max(0, this.s == null ? Math.round(this.cT - this.N / 2) : this.s); return [s, Math.min(this.len, s + this.N)]; }
+  window() { const s = Math.max(0, this.s == null ? Math.floor(this.cT - this.N / 2) : this.s); return [s, Math.min(this.len, s + this.N)]; }
   screenCenter() { this.camera.updateMatrixWorld(); const [x, y] = px(new THREE.Vector3(0, (this.TY + this.HY) / 2, 0), this.camera); return { x, y }; }
   setPointer(x, y) { this.pointer = x == null ? null : { x, y }; }
   trackAt(x, y) {

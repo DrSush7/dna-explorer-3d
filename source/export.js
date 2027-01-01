@@ -7,6 +7,7 @@ import { atlasIn, CELLS } from './atlas.js';
 import { TIS, cgName, levelAt, perDecade } from './ageing.js';
 import { STATES, NS, stemAt } from './stem.js';
 import { GROUP, mutsOf } from './mutation.js';
+import { ALL } from './letters.js';
 import { genesIn, arrayIn, mutsIn, lettersIn, runsOf, bandsOf, placeTitle, flip } from './place.js';
 // ── ZIP ──
 const CRC = new Uint32Array(256); for (let i = 0; i < 256; i++) { let c = i; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; CRC[i] = c >>> 0; }
@@ -42,7 +43,7 @@ const MUT_HEAD = ['clinvar_variation_id', 'chromosome', 'first_position', 'lette
 const mutRow = (X, c, { v, genes }, ref) => [v.id, chr(X, c), v.pos, v.del, v.del ? ref || v.ref || '' : '', v.alt, GROUP[v.g].label, v.lp ? 'likely pathogenic' : 'pathogenic', v.stars, genes.map((i) => X.G[i][0]).join(';'), v.dis.join(';'), v.avi == null ? '' : v.avi.toFixed(2)];
 const about = (X) => [
   ['genes.csv, genes.bed', 'Genes: GENCODE release 50 (Ensembl 116), names from HGNC via NCBI Gene. Exons: the Ensembl canonical transcript. genes.bed is BED12 and opens in genome browsers.'],
-  ['letters.fa', 'Reference letters, GRCh38 (GenBank GCA_000001405.15), + strand. One record for each stretch the page holds: genes from first to last exon and 1,000 bases on either side. N is a letter the reference doesn’t know.'],
+  ['letters.fa', 'Reference letters, GRCh38 (GenBank GCA_000001405.15), + strand. ' + (ALL ? 'The whole region in one record.' : 'One record for each stretch the page holds: genes from first to last exon and 1,000 bases on either side.') + ' N is a letter the reference doesn’t know.'],
   ['transcripts.fa, coding.fa, promoters.fa', 'Letters in the gene’s own reading direction. transcripts.fa: the spliced RNA (written with T). coding.fa: from start to stop codon. promoters.fa: the 1,000 bases before the start of transcription, a convention, not a measured border.'],
   ['enhancers.csv', 'Places: ENCODE Registry of cCREs V4 (Moore et al., Nature 2026), classes pELS (up to 2,000 bases from a gene start) and dELS (farther). Genes: ENCODE-rE2G (Gschwind et al., Nature 2026), predicted in 1,458 samples of 369 cell and tissue types; empty = no gene predicted within 5 million bases. A prediction, not proof. In its authors’ own CRISPR test (one blood cell line) the model found 70% of the known links, and 58% of its predictions were right.'],
   ['factor_sites.csv', 'UniBind 2021, human, Robust collection (Puig et al., BMC Genomics 2021;22:482; CC BY 4.0): a ChIP-seq peak and the factor’s own motif agree. Places of one factor that overlap by half or more are joined by this page. Motifs: JASPAR (CC BY 4.0). 267 of more than 1,600 likely human factors; most places were seen in one cell type only.'],

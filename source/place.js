@@ -5,7 +5,7 @@ import { enhAll } from './enhancers.js';
 import { atlasIn, CELLS } from './atlas.js';
 import { ageFile, cgName, rampCss } from './ageing.js';
 import { mutsOf, mutCounts, GROUP } from './mutation.js';
-import { lettersHeld } from './letters.js';
+import { lettersHeld, anyLetters, unknownIn, ALL } from './letters.js';
 import { pieceRange, pieceCount } from './piecedata.js';
 import { bandAt } from './karyo.js';
 export const AUTO = 5e6, MOST = 2e7; // up to AUTO bases everything is read at once; up to MOST on a click; beyond that genes only
@@ -30,6 +30,7 @@ export async function readable(X, c, a, b) {
 }
 // + strand letters of a … b as character codes, 0 where the page has none
 export async function lettersIn(X, c, a, b, say = () => {}) {
+  if (ALL) return anyLetters(c, a, b, !genesIn(X, c, a, b).length); // every letter of the genome is here
   const q = await lettersHeld(c, a, b), U = await readable(X, c, a, b), hole = (x, y) => { for (let i = x - a; i <= y - a; i++) if (!q[i]) return true; return false; };
   if (U.some(([x, y]) => hole(x, y))) for (const gi of genesIn(X, c, a - 1000, b + 1000)) { // genes without a long intron, and the 1,000 bases beside every gene, come from the files of the gene view
     const st = await X.structOf(gi); if (!st) continue; const e = st.exons.flat(), lo = Math.min(...e) - 1000, hi = Math.max(...e) + 1000; if (hi < a || lo > b || !hole(Math.max(a, lo), Math.min(b, hi))) continue; say(X.G[gi][0]);
@@ -101,7 +102,7 @@ export function readPlace(X, q, put) {
       put('cpg', L.n, !L.n ? 'CpGs' : `${L.n === 1 ? 'CpG' : 'CpGs'} read by sequencing${L.n ? `<span class="plm" role="img" aria-label="Average methylation in ten cell types: ${CELLS.map((x, t) => `${x.label} ${m[t] < 0 ? 'no value' : `${Math.round(m[t] * 100)}%`}`).join(', ')}">${CELLS.map((x, t) => `<i title="${esc(x.label)}: ${m[t] < 0 ? 'no value' : `${Math.round(m[t] * 100)}% methylated${L.n > 1 ? ' on average' : ''}`}" style="${m[t] < 0 ? 'background:none;border-style:dashed' : `background:${rampCss(m[t])}`}"></i>`).join('')}</span><small>${ok.length ? `${L.n > 1 ? 'average ' : ''}methylation in ten cell types: ${Math.round(Math.min(...ok) * 100)}–${Math.round(Math.max(...ok) * 100)}%` : 'no value in the ten cell types'}</small>` : ''}`); }).catch(bad('cpg')),
     arrayIn(c, Math.max(1, a - (one ? 1 : 0)), b).then(({ F, I }) => { put('arr', I.length, c > 21 ? 'no array values for this chromosome here' : `${I.length === 1 ? 'CpG' : 'CpGs'} with values for age and stem cells${I.length && I.length <= 6 ? `<small>${I.map((i) => `<button type="button" class="gl" data-cg="${F.pos[i]}">${cgName(F.num[i])}</button>`).join(' ')}</small>` : ''}`); }).catch(bad('arr')),
     mutsIn(X, c, a, b, genes).then((L) => { const by = GROUP.map((g, k) => [g, L.filter((m) => m.v.g === k).length]).filter((x) => x[1]); put('mut', L.length, !L.length ? 'Disease mutations in genes' : `Disease ${L.length === 1 ? 'mutation' : 'mutations'} in genes<small>${L.length && L.length <= 6 ? L.map((m) => `<button type="button" class="gl" data-g="${m.genes[0]}" data-mut="${m.v.id}">${change(m.v)} ${esc(m.v.dis[0] || GROUP[m.v.g].label)}</button>`).join(L.length > 1 ? '<br>' : ' ') : by.map(([g, k]) => `<i style="--c:${g.col}">${n0(k)} ${g.short.toLowerCase()}</i>`).join(' ')}</small>`, L); }).catch(bad('mut')),
-    readable(X, c, a, b).then(async (U) => { const k = U.reduce((s, [x, y]) => s + y - x + 1, 0); if (k && n <= 120) { const s = await lettersIn(X, c, a, b); if (runsOf(s, a).length === 1 && s.every((x) => x)) { put('let', k, `${k === 1 ? 'Letter' : 'Letters'}, + strand<code>${new TextDecoder('latin1').decode(s)}</code>`); return; } }
+    (ALL ? unknownIn(c, a, b).then((N) => { const u = N.reduce((s, [x, y]) => s + Math.min(b, y) - Math.max(a, x) + 1, 0); if (!u) return [[a, b]]; put('let', n - u, n === u ? `${one ? 'letter: GRCh38 doesn’t know it (N)' : 'known letters: GRCh38 doesn’t know any here (N)'}` : `of ${n0(n)} letters are known and can be read here<small>GRCh38 doesn’t know the other ${n0(u)} (N)</small>`); return null; }) : readable(X, c, a, b)).then(async (U) => { if (!U) return; const k = U.reduce((s, [x, y]) => s + y - x + 1, 0); if (k && n <= 120) { const s = await lettersIn(X, c, a, b); if (runsOf(s, a).length === 1 && s.every((x) => x)) { put('let', k, `${k === 1 ? 'Letter' : 'Letters'}, + strand<code>${new TextDecoder('latin1').decode(s)}</code>`); return; } }
       put('let', k, `of ${n0(n)} ${n === 1 ? 'letter' : 'letters'} can be read here${k < n ? '<small>The page holds the letters of genes and 1,000 bases on either side.</small>' : ''}`); }).catch(bad('let')),
   ]; return Promise.all(jobs);
 }

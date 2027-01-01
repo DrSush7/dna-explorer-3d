@@ -35,15 +35,15 @@ export class PieceScene extends RegionScene {
   // overview scale: even along the piece; a long intron gives its two ends, where the splice signals sit, more room
   setScale() {
     const P = this.P, n = Math.max(1, P.len), L = this.L; this.zones = null;
-    const cut = !P.isEx && !P.whole && P.known; this.e5 = cut ? HEAD : E5; this.e3 = cut ? TAIL : E3; if (!P.isEx && (n > LONG || cut)) this.zones = [[0, 0], [this.e5, 0.1 * L], [n - this.e3, 0.85 * L], [n, L]];
+    const cut = !P.isEx && !P.whole && P.known; this.e5 = cut ? HEAD : E5; this.e3 = cut ? TAIL : E3; if (P.free) { this.e5 = this.e3 = 0; if (n > LONG) this.zones = [[0, 0], [0, 0], [n, L], [n, L]]; } else if (!P.isEx && (n > LONG || cut)) this.zones = [[0, 0], [this.e5, 0.1 * L], [n - this.e3, 0.85 * L], [n, L]]; // DNA without a gene has no ends of its own to enlarge
   }
   tx(o) {
     const n = Math.max(1, this.len), L = this.L, u = o + 0.5; if (!this.zones) return -L / 2 + u / n * L;
-    const Z = this.zones; let i = 0; while (i < 2 && u > Z[i + 1][0]) i++; const [a, x] = Z[i], [b, y] = Z[i + 1]; return -L / 2 + x + (u - a) / (b - a) * (y - x);
+    const Z = this.zones; let i = this.P.free ? 1 : 0; while (!this.P.free && i < 2 && u > Z[i + 1][0]) i++; const [a, x] = Z[i], [b, y] = Z[i + 1]; return -L / 2 + x + (u - a) / (b - a) * (y - x);
   }
   ox(x) {
     const n = Math.max(1, this.len), L = this.L, v = x + L / 2; if (!this.zones) return v / L * n - 0.5;
-    const Z = this.zones; let i = 0; while (i < 2 && v > Z[i + 1][1]) i++; const [a, p] = Z[i], [b, q] = Z[i + 1]; return a + (v - p) / (q - p) * (b - a) - 0.5;
+    const Z = this.zones; let i = this.P.free ? 1 : 0; while (!this.P.free && i < 2 && v > Z[i + 1][1]) i++; const [a, p] = Z[i], [b, q] = Z[i + 1]; return a + (v - p) / (q - p) * (b - a) - 0.5;
   }
   range() { // where the magnifier's middle may go
     const P = this.P, lo = Math.max(P.dMin, -PAD), hi = Math.min(P.dMax, P.len + PAD), h = this.N / 2; return hi - lo <= this.N ? [(lo + hi) / 2, (lo + hi) / 2] : [lo + h, hi - h];
@@ -60,7 +60,7 @@ export class PieceScene extends RegionScene {
     }
     this.over = 0; this.overT = now; this.cT = cl(to, a, b);
   }
-  window() { const s = this.s == null ? Math.round(this.cT - this.N / 2) : this.s; return [s, s + this.N]; }
+  window() { const s = this.s == null ? Math.floor(this.cT - this.N / 2) : this.s; return [s, s + this.N]; }
 
   // keep: the same piece again with more data (its bases have arrived): leave the magnifier and the turn where they are
   show(P, { keep = false, at = null } = {}) {
@@ -78,18 +78,18 @@ export class PieceScene extends RegionScene {
     } else if (this.zones) {
       // the whole intron at one even scale, with a mark at round numbers of bases; only its two ends are drawn larger (paler here)
       const { e5, e3 } = this, cut = !P.whole && P.known, a = X(e5), b = X(P.len - e3), n = P.len, ring = (x, c, r, t) => { const m = new THREE.Mesh(new THREE.TorusGeometry(r, t, 10, 40), new THREE.MeshBasicMaterial({ color: c })); m.rotation.y = Math.PI / 2; m.position.set(x, TY, 0); this.trk.add(m); };
-      rod(-L / 2, a, '#d9b8ff', 0.24); rod(b, L / 2, '#d9b8ff', 0.24); rod(a, b, KIND.i, cut ? 0.13 : 0.24, cut ? 0.75 : 1); ring(a, '#f1e6ff', 0.27, 0.035); ring(b, '#f1e6ff', 0.27, 0.035);
+      if (P.free) rod(a, b, KIND.d, 0.2); else { rod(-L / 2, a, '#d9b8ff', 0.24); rod(b, L / 2, '#d9b8ff', 0.24); rod(a, b, KIND.i, cut ? 0.13 : 0.24, cut ? 0.75 : 1); ring(a, '#f1e6ff', 0.27, 0.035); ring(b, '#f1e6ff', 0.27, 0.035); }
       let st = 1; for (const k of [100, 200, 500, 1e3, 2e3, 5e3, 1e4, 2e4, 5e4, 1e5, 2e5, 5e5, 1e6]) { st = k; if (n / k <= 6) break; }
-      for (let o = st; o < n - e3; o += st) { const x = X(o); if (x < a + 0.35 || x > b - 0.35) continue; ring(x, '#cdb6f5', 0.25, 0.022); this.rule.push({ el: mk('pmid tick', o >= 1e6 ? `${+(o / 1e6).toFixed(1)} Mb` : o >= 1000 ? `${+(o / 1000).toFixed(1)} kb` : `${o}`), x }); }
-      this.rule.push({ el: mk('pmid', innerWidth < 760 ? `${e5}` : `first ${e5} bases`), x: (a - L / 2) / 2, end: -1 }, { el: mk('pmid', innerWidth < 760 ? `${e3}` : `last ${e3} bases`), x: (b + L / 2) / 2, end: 1 });
-      this.midLab = { el: mk('pmid', cut ? `${n.toLocaleString()} bases · letters loaded for both ends only` : `${n.toLocaleString()} bases · both ends enlarged`), x: (a + b) / 2 };
-    } else rod(-L / 2, L / 2, KIND.i, 0.24);
+      for (let o = st; o < n - e3; o += st) { const x = X(o); if (x < a + 0.35 || x > b - 0.35) continue; ring(x, P.free ? '#cfe3ff' : '#cdb6f5', P.free ? 0.21 : 0.25, 0.022); this.rule.push({ el: mk('pmid tick', o >= 1e6 ? `${+(o / 1e6).toFixed(1)} Mb` : o >= 1000 ? `${+(o / 1000).toFixed(1)} kb` : `${o}`), x }); }
+      if (!P.free) this.rule.push({ el: mk('pmid', innerWidth < 760 ? `${e5}` : `first ${e5} bases`), x: (a - L / 2) / 2, end: -1 }, { el: mk('pmid', innerWidth < 760 ? `${e3}` : `last ${e3} bases`), x: (b + L / 2) / 2, end: 1 });
+      this.midLab = { el: mk('pmid', cut ? `${n.toLocaleString()} bases · letters loaded for both ends only` : `${n.toLocaleString()} bases${P.free ? '' : ' · both ends enlarged'}`), x: (a + b) / 2 };
+    } else rod(-L / 2, L / 2, P.free ? KIND.d : KIND.i, P.free ? 0.2 : 0.24);
     if (!this.zones) this.midLab = null;
     // the neighbours: a stub on either side, and buttons to step there
     const stub = (dir) => {
-      const q = P.p + dir, x = dir * (L / 2 + 0.12), x2 = dir * (L / 2 + 1.5), lo = Math.min(x, x2), hi = Math.max(x, x2), flank = q < 0 || q >= P.nP;
+      const q = P.p + dir, x = dir * (L / 2 + 0.12), x2 = dir * (L / 2 + 1.5), lo = Math.min(x, x2), hi = Math.max(x, x2), flank = P.free || q < 0 || q >= P.nP, F = P.free ? P.beside[dir < 0 ? 0 : 1] : null; if (P.free && !F) return { el: mk('pstep', ''), x: dir * (L / 2 + 0.8) }; // the chromosome ends here
       if (flank) rod(lo, hi, '#4d6fae', 0.2, 0.55); else if (q & 1) rod(lo, hi, KIND.i, 0.17, 0.6); else box(lo, hi, KIND.c, 0.8, 0.5, 0.45);
-      const name = q < 0 ? 'Promoter' : q >= P.nP ? 'Terminator' : pieceName(q), el = mk('pstep', dir < 0 ? `‹ ${name}` : `${name} ›`, 'button'); el.type = 'button'; el.title = `Go to ${name}`; el.onclick = () => this.onStep(dir); return { el, x: dir * (L / 2 + 0.8) };
+      const name = F ? F.name : q < 0 ? 'Promoter' : q >= P.nP ? 'Terminator' : pieceName(q), el = mk('pstep', dir < 0 ? `‹ ${name}` : `${name} ›`, 'button'); el.type = 'button'; el.title = `Go to ${name}`; el.onclick = () => this.onStep(dir); return { el, x: dir * (L / 2 + 0.8) };
     };
     this.stepL = stub(-1); this.stepR = stub(1);
     // bends on the overview: a V under the track for the strongest bend of each small stretch
@@ -245,9 +245,9 @@ export class PieceScene extends RegionScene {
     // just swapped: the new letter and its amino acid settle in
     if (this.pop > 0 || this._popped) { this.pop = Math.max(0, (this.pop || 0) - dt / 0.9); const k = this.pop, w = 1 + 0.9 * k * Math.abs(Math.cos(k * 7)), m4 = this._pm || (this._pm = new THREE.Matrix4()); if (P.chg && P.chg.size < 9) { for (const q of this.aaPop) this.aa.setMatrixAt(q.n, m4.makeScale(q.z * w, q.z * w, q.z * w).setPosition(q.bead)); this.aa.instanceMatrix.needsUpdate = true; } this.layer.style.setProperty('--pop', (1 + 0.8 * k).toFixed(3)); this._popped = this.pop > 0; }
     // one line on what is under the magnifier
-    const a = Math.max(0, s), b = Math.min(P.len, s + this.N), name = pieceName(P.p).toLowerCase(), near = P.own.reduce((m, q) => (Math.abs(q.o - this.c) < 14 && (!m || q.deg > m.deg) ? q : m), null);
+    const a = Math.max(0, s), b = Math.min(P.len, s + this.N), name = P.free ? '' : pieceName(P.p).toLowerCase(), near = P.own.reduce((m, q) => (Math.abs(q.o - this.c) < 14 && (!m || q.deg > m.deg) ? q : m), null);
     const here = P.feats.filter((f) => f.k !== 'junc' && f.o + f.len > s && f.o < s + this.N).map((f) => (f.short || f.label).toLowerCase().replace('poly(a)', 'poly(A)'));
-    this.title.textContent = P.loading ? 'Loading the bases…' : (b <= a ? '' : `Bases ${(a + 1).toLocaleString()}–${b.toLocaleString()} of ${name}`) + (near ? ` · a ${Math.round(near.deg)}° bend` : '') + (P.known && b > a && !P.base((a + b) >> 1) ? ' · letters not loaded here, see the card' : here.length ? ` · ${here.slice(0, 2).join(', ')}` : '');
+    this.title.textContent = P.loading ? 'Loading the bases…' : (b <= a ? '' : P.free ? `${P.chr}:${P.pos(a).toLocaleString()}–${P.pos(b - 1).toLocaleString()}` : `Bases ${(a + 1).toLocaleString()}–${b.toLocaleString()} of ${name}`) + (near ? ` · a ${Math.round(near.deg)}° bend` : '') + (P.known && b > a && !P.base((a + b) >> 1) ? ' · letters not loaded here, see the card' : here.length ? ` · ${here.slice(0, 2).join(', ')}` : '');
     let low = 0; for (const q of this.slotA) low = Math.min(low, q.y * Math.cos(this.tfRoll) - q.z * Math.sin(this.tfRoll)); low -= this.tfRoom(); if (this.mutAt) { wp.copy(this.mutAt); wp.y = low - this.Rh - 0.75; wp.applyMatrix4(M); const [x, y] = px(wp, cam); if (!this.mutLab._w) this.mutLab._w = this.mutLab.offsetWidth || 120; this.mutLab.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) translate(-50%,0)`; } this._ttl = put(this.title, 0, this.HY + low - this.Rh - (this.mutAt ? 1.95 : 1.15), 0, 'translate(-50%,0)')[1]; this.title.style.visibility = this.mutAt && (innerHeight < 660 || innerWidth < 760) ? 'hidden' : ''; if (this.noseq) put(this.noseq, 0, this.HY + low - this.Rh - (this.mutAt ? 2.75 : 2.2), 0, 'translate(-50%,0)');
     // pointing at the overview
     const p = this.pointer; this.hover = p ? this.trackAt(p.x, p.y) : -1; this.hoverB = p && this.hover < 0 && this.hoverAge < 0 ? this.letterAt(p.x, p.y) : null;
@@ -256,10 +256,10 @@ export class PieceScene extends RegionScene {
     if (this.hoverAge >= 0 && p) { this.hover = 0; this.tip.style.display = 'block'; this.tip.innerHTML = this.age.tip(this.hoverAge); this.tip.style.transform = `translate(${Math.max(8, Math.min(p.x + 16, innerWidth - this.tip.offsetWidth - 8))}px,${p.y + 14}px)`; }
     else if (this.hover >= 0) {
       const o = this.hover, q = this.nearBend(o), ctx = P.base(o) ? P.text(Math.max(0, o - 4), Math.min(P.len, o + 5)) : '', f = P.feats.find((f) => f.k !== 'junc' && o >= f.o - 1 && o <= f.o + f.len), r = P.cd && P.prot ? residue(P, P.codon(o)) : null;
-      this.tip.style.display = 'block'; this.tip.innerHTML = `<b>Base ${(o + 1).toLocaleString()} of ${P.len.toLocaleString()}</b>${f ? `<span>${f.label}</span><br>` : r ? `<span>${r.n} ${P.codon(o) + 1}</span><br>` : ''}${q ? `<span>${Math.round(q.deg)}° bend at ${(q.o + 1).toLocaleString()}</span><br>` : ''}<span>${ctx ? `<span class="mono">${ctx}</span> · ` : ''}click or drag to move the magnifier</span>`;
+      this.tip.style.display = 'block'; this.tip.innerHTML = `<b>${P.free ? `${P.chr}:${P.pos(o).toLocaleString()}` : `Base ${(o + 1).toLocaleString()} of ${P.len.toLocaleString()}`}</b>${f ? `<span>${f.label}</span><br>` : r ? `<span>${r.n} ${P.codon(o) + 1}</span><br>` : ''}${q ? `<span>${Math.round(q.deg)}° bend at ${(P.free ? P.pos(q.o) : q.o + 1).toLocaleString()}</span><br>` : ''}<span>${ctx ? `<span class="mono">${ctx}</span> · ` : ''}click or drag to move the magnifier</span>`;
       const tw = this.tip.offsetWidth; this.tip.style.transform = `translate(${Math.max(8, Math.min(p.x + 16, innerWidth - (innerWidth > 760 ? this.panel || 0 : 0) - tw - 8))}px,${p.y + 14}px)`;
     } else if (p && this.hoverB != null) {
-      const o = this.hoverB, b = P.base(o), h = `<b>${b}–${COMP[b]} · base ${(o + 1).toLocaleString()}</b><span>click to see its atoms</span>`; this.tip.style.display = 'block'; if (this.tip.innerHTML !== h) this.tip.innerHTML = h; this.tip.style.transform = `translate(${p.x + 14}px,${p.y - 58}px)`;
+      const o = this.hoverB, b = P.base(o), h = `<b>${b}–${COMP[b]} · ${P.free ? P.pos(o).toLocaleString() : `base ${(o + 1).toLocaleString()}`}</b><span>click to see its atoms</span>`; this.tip.style.display = 'block'; if (this.tip.innerHTML !== h) this.tip.innerHTML = h; this.tip.style.transform = `translate(${p.x + 14}px,${p.y - 58}px)`;
     } else this.tip.style.display = 'none';
   }
 }
