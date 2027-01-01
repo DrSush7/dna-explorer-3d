@@ -259,7 +259,11 @@ function toGeo(buf) {
 
 // ───────────────────────── renderer / scene ─────────────────────────
 const canvasHost = document.getElementById('scene');
-const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+const renderer = (() => {
+  try { return new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' }); } catch (e) { // without WebGL there is nothing to draw: say so instead of loading for ever
+    const m = document.getElementById('loadmsg'); m.textContent = 'This page draws in 3D and needs WebGL, which this browser doesn’t offer. Turn on graphics (hardware) acceleration in its settings, or try another browser.'; m.style.cssText = 'max-width:min(420px,86vw);text-align:center;line-height:1.6;color:#dbe9fb'; document.querySelector('#loading .track').style.display = 'none'; const i = document.getElementById('intro'); if (i) i.classList.add('gone'); throw e;
+  }
+})();
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.75));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;

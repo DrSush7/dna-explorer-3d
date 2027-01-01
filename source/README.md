@@ -281,6 +281,7 @@ claude.ai has no room for it, so all of this hangs on `ALL` in letters.js, which
   - Ways in: "Read the letters here" on the card of any place, "Read on before/after these 1,000 letters" on a promoter or termination region, a CpG on the card.
 - **Downloads:** letters.fa is one record of the whole region.
 - **Tests:** `t_free.py` (273 random parts on all chromosomes, 12.1 million letters, places, unknown letters, atoms, walking over an end, layers, going back: 0 faults), `t_download.py` with `SITE_DIR` (58 regions and genes on all chromosomes, 4.3 million letters, 0 faults), `t_noall.py` (the page without `DATA_DIR`), `serve_site.py`.
+- **Without WebGL** the page used to stay at "Loading" for ever. It says now what is missing (`t_nogl.py`).
 - Fixed on the way, for genes too: right after opening a piece, the letters under "Under the magnifier" on the card were one base further than the helix. They agree now.
 
 ## A site of its own
