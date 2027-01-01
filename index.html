@@ -13,9 +13,24 @@
 <meta property="og:url" content="https://dna-explorer-3d.pages.dev/">
 <link rel="canonical" href="https://dna-explorer-3d.pages.dev/">
 <meta name="twitter:card" content="summary_large_image">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet">
+<link rel="preload" as="script" fetchpriority="high" href="app.js?v=053fd5f568">
+<link rel="preload" as="fetch" crossorigin fetchpriority="auto" href="start.json?v=f0bfbf20">
+<link rel="preload" as="fetch" crossorigin fetchpriority="auto" href="fold.json?v=199a9562">
+<link rel="preload" as="fetch" crossorigin fetchpriority="auto" href="chrom.json?v=55c04ceb">
+<link rel="preload" as="fetch" crossorigin fetchpriority="low" href="gaps.json?v=57eb78fd">
+<link rel="preload" as="font" type="font/woff2" crossorigin href="fonts/space-grotesk-latin.woff2">
+<link rel="preload" as="font" type="font/woff2" crossorigin href="fonts/inter-latin.woff2">
 <style>
+/* Space Grotesk, Inter, JetBrains Mono: SIL Open Font License, see fonts/ */
+@font-face{font-family:'Space Grotesk';font-style:normal;font-display:swap;font-weight:300 700;src:url(fonts/space-grotesk-latin-ext.woff2) format('woff2');unicode-range:U+D,U+20,U+A0,U+100-130,U+132-151,U+154-180,U+18F,U+192,U+1A0-1A1,U+1AF-1B0,U+1C4-1DC,U+1E6-1E7,U+1EA-1EB,U+1FA-21B,U+22A-22D,U+230-233,U+237,U+243,U+251,U+259,U+2B9-2BA,U+2BC,U+2BE-2BF,U+2C7-2CC,U+2DD,U+300-301,U+303-304,U+306-309,U+30B-30C,U+30F,U+311,U+31B,U+323,U+326,U+328,U+32E,U+331,U+1E08-1E09,U+1E0C-1E0F,U+1E14-1E17,U+1E1C-1E1D,U+1E20-1E21,U+1E24-1E25,U+1E2A-1E2B,U+1E2E-1E2F,U+1E36-1E3B,U+1E42-1E49,U+1E4C-1E53,U+1E5A-1E69,U+1E6C-1E6F,U+1E78-1E7B,U+1E80-1E85,U+1E8E-1E8F,U+1E92-1E93,U+1E97,U+1E9E,U+1EF2-1EF9,U+2020,U+20A1,U+20A3-20A4,U+20A6-20A7,U+20A9,U+20AB,U+20AD,U+20B1-20B2,U+20B5,U+20B9-20BA,U+20BC-20BD,U+20BF,U+2113}
+@font-face{font-family:'Space Grotesk';font-style:normal;font-display:swap;font-weight:300 700;src:url(fonts/space-grotesk-latin.woff2) format('woff2');unicode-range:U+D,U+20-7E,U+A0-FF,U+131,U+152-153,U+1D5-1D8,U+1DB-1DC,U+1FA-1FB,U+22A-22D,U+2BB-2BC,U+2C6,U+2DA,U+2DC,U+300-304,U+308-30A,U+323,U+327,U+1E08-1E09,U+1E2E-1E2F,U+1E4C-1E4F,U+1EA0-1EA1,U+1EA4-1EAD,U+1EB8-1EB9,U+1EBE-1EC7,U+1ECC-1ECD,U+1ED0-1ED9,U+2009,U+200B,U+2013-2014,U+2018-201A,U+201C-201E,U+2022,U+2026,U+2032-2033,U+2039-203A,U+2044,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215}
+@font-face{font-family:'Inter';font-style:normal;font-display:swap;font-weight:100 900;src:url(fonts/inter-greek.woff2) format('woff2');unicode-range:U+0,U+20,U+A0,U+374-376,U+37A-37F,U+384-38A,U+38C,U+38E-3A1,U+3A3-3D7,U+3DC-3DD,U+3F0-3F6,U+3F9-3FA,U+3FC-3FF}
+@font-face{font-family:'Inter';font-style:normal;font-display:swap;font-weight:100 900;src:url(fonts/inter-latin-ext.woff2) format('woff2');unicode-range:U+0,U+20,U+A0,U+100-130,U+132-148,U+14A-151,U+154-1C3,U+1C5-254,U+256-27B,U+27E-284,U+286-290,U+292-2A4,U+2A6-2BA,U+2BC-2C5,U+2C7-2CC,U+2CE-2D7,U+2DD-301,U+303-304,U+306-309,U+30C,U+30F,U+31B,U+323,U+326,U+328,U+1D00,U+1D0D,U+1D1B,U+1D43,U+1D47-1D49,U+1D4D,U+1D4F-1D50,U+1D52,U+1D56-1D58,U+1D5B,U+1D62-1D65,U+1D9C,U+1DA0,U+1DBB,U+1DBF,U+1E00-1E9B,U+1E9D-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20AF,U+20B1-20B5,U+20B8-20BA,U+20BC-20BF,U+2113,U+2C7C,U+2C7F,U+A7FF}
+@font-face{font-family:'Inter';font-style:normal;font-display:swap;font-weight:100 900;src:url(fonts/inter-latin.woff2) format('woff2');unicode-range:U+0,U+20-7E,U+A0-AC,U+AE-FF,U+131,U+152-153,U+1D5-1D8,U+1DB-1DC,U+1DE-1DF,U+1FA-1FB,U+22A-22D,U+2BB-2BC,U+2C6,U+2DA,U+2DC,U+300-304,U+308-30A,U+323,U+327,U+1E08-1E09,U+1E2E-1E2F,U+1E4C-1E4F,U+1EA0-1EA1,U+1EA4-1EAD,U+1EB8-1EB9,U+1EBE-1EC7,U+1ECC-1ECD,U+1ED0-1ED9,U+2002,U+2009,U+200B,U+2010-2014,U+2018-201A,U+201C-201E,U+2022,U+2026,U+202F,U+2032-2033,U+2039-203A,U+2044,U+20AC,U+2122,U+2191,U+2193,U+2212,U+FEFF}
+@font-face{font-family:'JetBrains Mono';font-style:normal;font-display:swap;font-weight:100 800;src:url(fonts/jetbrains-mono-greek.woff2) format('woff2');unicode-range:U+D,U+20,U+A0,U+374-375,U+37E,U+384-38A,U+38C,U+38E-3A1,U+3A3-3CF,U+3D7}
+@font-face{font-family:'JetBrains Mono';font-style:normal;font-display:swap;font-weight:100 800;src:url(fonts/jetbrains-mono-latin-ext.woff2) format('woff2');unicode-range:U+D,U+20,U+A0,U+100-130,U+134-151,U+154-17F,U+18F,U+192,U+1A0-1A1,U+1AF-1B0,U+1CD-1CE,U+1E6-1E7,U+1EA-1EB,U+1F4-1F5,U+1FC-1FF,U+218-21B,U+232-233,U+237,U+259,U+2B9-2BA,U+2BC,U+2C7,U+2C9,U+2DD,U+2F3,U+2F7,U+300-301,U+303-304,U+306-30C,U+31B,U+323,U+326-328,U+1E80-1E85,U+1E9E,U+1EF2-1EF9,U+2020,U+20AB,U+20AE,U+20BD,U+20BF,U+2113}
+@font-face{font-family:'JetBrains Mono';font-style:normal;font-display:swap;font-weight:100 800;src:url(fonts/jetbrains-mono-latin.woff2) format('woff2');unicode-range:U+D,U+20-7E,U+A0-FF,U+131,U+152-153,U+2BC,U+2C6,U+2DA,U+2DC,U+300-304,U+308-309,U+323,U+1EA0-1EA1,U+1EA4-1EAD,U+1EB8-1EB9,U+1EBE-1EC7,U+1ECC-1ECD,U+1ED0-1ED9,U+2010,U+2013-2014,U+2018-201A,U+201C-201E,U+2022,U+2026,U+2032-2033,U+2039-203A,U+2044,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF}
+
 :root{
   --ink:#e8f3ff; --dim:#9db7d6; --faint:#6a86a8; --line:rgba(140,200,255,.16); --glass:rgba(8,28,56,.48);
   --cyan:#3fd4ff; --display:'Space Grotesk',system-ui,sans-serif; --body:'Inter',system-ui,sans-serif; --mono:'JetBrains Mono',ui-monospace,monospace;
@@ -314,6 +329,9 @@ body:not([data-level="3"]) .nbrhint{display:none!important}
 #go{padding:11px 22px;border-radius:12px;border:0;background:var(--cyan);color:#03142a;font:600 14px var(--display);cursor:pointer;box-shadow:0 0 30px rgba(63,212,255,.45)}
 #loading{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;z-index:20;background:#03142a;transition:opacity .6s}
 body.ready #loading{opacity:0;pointer-events:none}
+/* a slow graphics chip: panels without the blur behind them, a little more solid instead (quality.js) */
+body.lite{--glass:rgba(7,25,50,.86)}
+body.lite *,body.lite *::before,body.lite *::after{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
 #loading .track{width:220px;height:4px;border-radius:3px;background:rgba(140,200,255,.15);overflow:hidden}
 #loadbar{width:0;height:100%;background:var(--cyan);transition:width .2s}
 #loadmsg{font:500 12px var(--mono);color:var(--dim)}
@@ -635,6 +653,7 @@ mark{background:rgba(25,201,168,.35);color:#fff;border-radius:3px}
 .ocap span{display:block;margin-top:8px;font:400 14px/1.45 var(--body);color:#bcd6ef;text-shadow:0 0 12px rgba(0,10,30,.95)}
 .oskip{position:absolute;right:22px;bottom:22px;padding:7px 14px;border-radius:9px;border:1px solid rgba(159,216,255,.4);background:rgba(3,20,42,.6);color:#d6ecff;font:600 12px var(--body);cursor:pointer}
 .oskip:hover{background:rgba(63,212,255,.16)}
+body.opening #loading{background:none;z-index:61;justify-content:flex-end;padding-bottom:10px;box-sizing:border-box;gap:5px;pointer-events:none;font-size:12px;color:var(--dim)}
 body.opening #intro{opacity:0!important;pointer-events:none}
 body.opening #intro .box{visibility:hidden}
 #card .replay{margin-top:10px;padding:6px 12px;border-radius:9px;border:1px solid rgba(63,212,255,.5);background:rgba(63,212,255,.1);color:#cfefff;font:600 12px var(--body);cursor:pointer}
@@ -932,7 +951,6 @@ body[data-level="7"] #telobar{display:flex}body[data-level="7"] #lvhint{display:
 <script>try{if(localStorage.getItem('gse.introSeen')==='1')document.getElementById('intro').classList.add('gone')}catch(e){}</script>
 <div id="loading"><div class="track"><div id="loadbar"></div></div><div id="loadmsg">Loading 58,487 genes…</div></div>
 
-<script>window.DATA_DIR='data/'</script>
-<script src="app.js?v=3a65d08042"></script>
+<script>window.DATA_DIR='data/';window.DATA_VER={"ab":"8636d7bc","am":"c5c3f728","cards":"631f3595","cstate":"69c3a657","dna":"02264c6e","intr":"bf36fb88","meth":"cb48628f","mref":"48be968d","mut":"8f0ac59c","seq":"4931ff14","struct":"9e96d070","start.json":"f0bfbf20","chrom.json":"55c04ceb","fold.json":"199a9562","fold_whole.json":"0ae2a91a","gaps.json":"57eb78fd","telo.json":"1ba383af","stem.json":"ca7942a6","bend.json":"5f0d6c90"};(function(){var d=0,go=function(){if(d++)return;var s=document.createElement('script');s.src='app.js?v=053fd5f568';document.body.appendChild(s)};requestAnimationFrame(function(){setTimeout(go,0)});setTimeout(go,400)})()</script>
 </body>
 </html>

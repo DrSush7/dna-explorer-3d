@@ -23,7 +23,7 @@ const CHR = [['1', 249, 0], ['2', 242, 2], ['3', 198, 2], ['4', 190, 2], ['5', 1
   ['13', 114, 2], ['14', 107, 1], ['15', 102, 1], ['16', 90, 0], ['17', 83, 0], ['18', 80, 2], ['19', 59, 0], ['20', 64, 1], ['21', 47, 1], ['22', 51, 0], ['X', 156, 2], ['Y', 57, 2]];
 
 export class Opener {
-  // ready(): level 1 is ready underneath; reveal(k): 0…1, how far level 1 has emerged; done(): finished
+  // ready(): level 1 is ready underneath ('left': another level is open already, so there is nothing to open up); reveal(k): 0…1, how far level 1 has emerged; done(): finished
   constructor({ ready, reveal, done }) {
     this.ready = ready; this.reveal = reveal; this.done = done;
     this.R = new THREE.WebGLRenderer({ antialias: true }); this.R.setPixelRatio(Math.min(devicePixelRatio, 1.5));
@@ -46,8 +46,9 @@ export class Opener {
     const d2 = new THREE.DirectionalLight('#5fb0ff', 0.8); d2.position.set(-10, -6, -8); this.scene.add(d2);
     this.labels = []; this.fadeA = []; this.N = V(-1.6, 0.4, -0.6); this.B0 = this.N.clone().add(V(0.35, 0.75, 6.0)); this.B1 = this.N.clone().add(V(0.2, 0.45, 4.7));
     this.build();
-    box.style.visibility = 'hidden'; this.R.render(this.scene, this.cam); // compile shaders while the page loads
-    this.tS = -1; this.raf = requestAnimationFrame(() => this.frame());
+    box.style.visibility = 'hidden'; this.tS = -1; this.T0 = this.drift = 0; const go = () => { if (!this.over) this.raf = requestAnimationFrame(() => this.frame()); };
+    if (this.R.extensions.has('KHR_parallel_shader_compile')) this.R.compileAsync(this.scene, this.cam).then(go, go); // its shaders, without stopping the page
+    else { this.R.render(this.scene, this.cam); go(); }
   }
   label(text, at, t0, t1, cls = '') {
     const el = document.createElement('div'); el.className = 'olab ' + cls; el.innerHTML = `<i></i><span>${text}</span>`; this.labHost.appendChild(el);
@@ -164,16 +165,15 @@ export class Opener {
   }
   caption(b, s) { if (this.capB === b) return; this.capB = b; this.cap.querySelector('b').textContent = b; this.cap.querySelector('span').textContent = s; this.cap.classList.remove('in'); void this.cap.offsetWidth; this.cap.classList.add('in'); }
   skip() { this.skipping = true; }
-  // Two quick zooms, ~2 s in all, timed from the moment level 1 is ready underneath (until then the page's loading bar
-  // shows): 0–0.9 s from the cell into its nucleus, 0.9–2 s into a chromosome territory as the chromosomes emerge.
+  // Two quick zooms, ~2 s in all: 0–0.9 s from the cell into its nucleus, 0.9–2 s into a chromosome territory as the chromosomes
+  // emerge. It starts while the data still load (the loading bar shows under it) and waits inside the nucleus until level 1 is ready.
   frame() {
     const now = performance.now(), N = this.N, cam = this.cam;
-    if (this.tS < 0) {
-      if (!this.ready()) { this.raf = requestAnimationFrame(() => this.frame()); return; }
-      this.tS = now; this.box.style.visibility = 'visible';
-    }
-    if (this.skipping && now - this.tS < 1600) this.tS = now - 1600; // skip: straight to the last 0.4 s
-    const t = typeof window.__openerT === 'number' ? window.__openerT : (now - this.tS) / 1000; // wall clock: ≤ 2 s even on a slow device
+    const dt = this.tS < 0 ? 0 : (now - this.tS) / 1000, ok = this.ready(); if (ok === 'left') return this.end(); if (this.tS < 0) this.box.style.visibility = 'visible'; this.tS = now;
+    if (ok) this.T0 += dt; // wall clock: never long, even on a slow device
+    else { this.T0 = Math.min(0.95, this.T0 + Math.min(dt, 0.05)); this.drift += Math.min(dt, 0.05); } // still loading: no jump over a busy moment, and a wait inside the nucleus
+    if (ok && this.skipping && this.T0 < 1.6) this.T0 = 1.6; // skip: straight to the last 0.4 s
+    const t = typeof window.__openerT === 'number' ? window.__openerT : this.T0;
     const k1 = ease(Math.min(1, t / 0.9)), pos = V(0, 4.5, 37).lerp(this.B1, k1), look = V(0, 0, 0).lerp(N, Math.min(1, k1 * 1.4));
     this.caption(t < 0.75 ? 'A human cell' : t < 1.45 ? 'Its nucleus' : 'Its chromosomes', '');
     const fc = 1 - sm(0.4, 0.85, t);
@@ -186,12 +186,14 @@ export class Opener {
       this.R.domElement.style.transform = `scale(${(1 + e * 0.8).toFixed(4)})`; this.box.style.opacity = String(1 - sm(1.35, 2.0, t));
       this.reveal(sm(1.15, 2.0, t));
     }
+    const sw = Math.sin(this.drift * 0.7) * 0.22 * sm(0, 1.5, this.drift) * (1 - sm(1.0, 1.9, t)); pos.x += sw; pos.y += sw * 0.3; // a slow sway while it waits
     cam.position.copy(pos); cam.lookAt(look);
     this.R.render(this.scene, cam);
     if (t >= 2.0) return this.end();
     this.raf = requestAnimationFrame(() => this.frame());
   }
   end() {
+    this.over = true;
     cancelAnimationFrame(this.raf); removeEventListener('keydown', this.onKey, true); removeEventListener('resize', this.onResize);
     this.reveal(1);
     this.scene.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); });

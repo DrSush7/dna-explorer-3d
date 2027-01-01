@@ -1,0 +1,36 @@
+# How good are the page's predicted bends? The page's model (source/region.js, bendModel) against three papers. Results of 2 January 2027 are at the end.
+# usage: bend_test.py <folder with Basu's MOESM6 and MOESM9 files> <hg38.bin> <hg38.json>
+#  1 the angle table: Goodsell & Dickerson 1994, doi 10.1093/nar/22.24.5497, Table 1c = Bolshoy et al. 1991, doi 10.1073/pnas.88.6.2312, Table 3 (read from the printed pages)
+#  2 measured looping of 12,472 random and 82,404 yeast chromosome V pieces: Basu et al. 2020, doi 10.1038/s41586-020-03052-3, Supplementary Data 3 and 6
+#    C0 = intrinsic cyclizability; amplitude and phase = how looping depends on the side of the helix that is held: the phase gives the side to which a piece bends
+#  3 twelve bend sites mapped in gels in MYC: Ohki et al. 1998, doi 10.1093/nar/26.12.3026, Table 1; numbering lined up with GRCh38 by its restriction sites (P2 promoter +1 = chr8:127,736,233)
+import numpy as np, json, glob, sys
+WEDGE={'AA':(-6.5,3.2,35.62),'GA':(-2.7,-4.6,36.9),'AG':(8.4,-0.3,27.7),'GG':(1.2,-1.8,33.67),'AT':(2.6,0,31.5),'AC':(-0.9,-0.7,34.4),'GC':(-5,0,40),'TA':(0.9,0,36),'CA':(1.6,3.1,34.5),'CG':(6.7,0,29.8)}   # roll, tilt, twist in degrees
+CM=dict(zip('ACGT','TGCA')); B='ACGT'; TAB=np.zeros((16,3)); D=np.pi/180
+for i,a in enumerate(B):
+    for j,b in enumerate(B):
+        w=WEDGE.get(a+b)
+        if w is None: c=WEDGE[CM[b]+CM[a]]; w=(c[0],-c[1],c[2])
+        TAB[i*4+j]=w
+def rot(x,y,z,g):
+    n=np.sqrt(x*x+y*y+z*z); n=np.where(n<1e-12,1,n); x,y,z=x/n,y/n,z/n; c,s=np.cos(g),np.sin(g); t=1-c
+    return np.stack([np.stack([t*x*x+c,t*x*y-s*z,t*x*z+s*y],-1),np.stack([t*x*y+s*z,t*y*y+c,t*y*z-s*x],-1),np.stack([t*x*z-s*y,t*y*z+s*x,t*z*z+c],-1)],-2)
+O=np.zeros(16); HALF=rot(O,O,O+1,TAB[:,2]/2*D); A1=HALF@rot(TAB[:,1],TAB[:,0],O,np.hypot(TAB[:,0],TAB[:,1])*D)
+def model(codes):   # bend in degrees over 31 letters, as the page computes it (checked against the page's JavaScript: largest difference 0.0001 degrees)
+    m,n=codes.shape; st=codes[:,:-1]*4+codes[:,1:]; M=np.tile(np.eye(3),(m,1,1)); P=np.zeros((m,n,3))
+    for i in range(n-1): Mw=M@A1[st[:,i]]; P[:,i+1]=P[:,i]+Mw[:,:,2]; M=Mw@HALF[st[:,i]]
+    cs=np.concatenate([np.zeros((m,1,3)),np.cumsum(P,1)],1); a=np.maximum(0,np.arange(n)-5); b=np.minimum(n-1,np.arange(n)+5); S=(cs[:,b+1]-cs[:,a])/(b-a+1)[None,:,None]
+    u=S[:,15:n-15]-S[:,:n-30]; v=S[:,30:]-S[:,15:n-15]; c=(u*v).sum(-1)/(np.linalg.norm(u,axis=-1)*np.linalg.norm(v,axis=-1)); cur=np.zeros((m,n)); cur[:,15:n-15]=np.degrees(np.arccos(np.clip(c,-1,1))); return cur
+enc=np.zeros(256,np.uint8); enc[[65,67,71,84]]=[0,1,2,3]; rng=np.random.default_rng(1)
+def boot(x,y,bl,N=1000):
+    nb=len(x)//bl; X=x[:nb*bl].reshape(nb,bl); Y=y[:nb*bl].reshape(nb,bl); return np.quantile([np.corrcoef(X[k].ravel(),Y[k].ravel())[0,1] for k in (rng.integers(0,nb,nb) for _ in range(N))],[.025,.975])
+for name,tag,bl in (('random','6',1),('yeast chromosome V','9',60)):
+    L=[l.split('\t') for l in open(glob.glob(f'{sys.argv[1]}/*MOESM{tag}_ESM.txt')[0]).read().split('\n')[1:] if l.count('\t')>=7]; C=enc[np.frombuffer(''.join(p[1].strip() for p in L).encode(),np.uint8)].reshape(-1,100); V=np.array([[float(x) for x in p[2:8]] for p in L]); C0=V[:,3]
+    mx=np.concatenate([model(C[i:i+20000]).max(1) for i in range(0,len(C),20000)]); s=mx>=25; lo,hi=boot(mx,C0,bl); print(f'{name}: {len(C)} pieces; largest predicted bend against looping r {np.corrcoef(mx,C0)[0,1]:.3f} [{lo:.3f}, {hi:.3f}]; {s.sum()} pieces with a bend of 25 degrees or more loop {(C0[s].mean()-C0[~s].mean())/C0.std():.2f} SD more readily')
+    st=C[:,:-1]*4+C[:,1:]; tw=np.cumsum(TAB[st][:,:,2],1)*D; tw=np.c_[np.zeros(len(st)),tw[:,:-1]]+TAB[st][:,:,2]*D/2; th=np.angle(((TAB[st][:,:,1]+1j*TAB[st][:,:,0])*np.exp(1j*tw))[:,25:75].sum(1))
+    ph=V[:,5]+np.where(V[:,4]<0,np.pi,0); off=np.angle(np.exp(1j*(ph-th)).mean()); dd=np.degrees(np.abs(np.angle(np.exp(1j*(ph-th-off))))); print(f'   direction within 45 degrees of the measured one: all {(dd<45).mean():.3f}, bends of 25 or more {(dd[s]<45).mean():.3f} (chance 0.25); constant offset {np.degrees(off):.0f} degrees')
+MAP=[(-2461,-2408),(-1859,-1697),(-1501,-1317),(-953,-767),(-97,51),(434,664),(953,1104),(1555,1688),(2860,3024),(3252,3494),(3937,4190),(5047,5335)]   # Ohki's twelve: between the 2nd and 3rd nearest restriction sites
+P2=127736233; lo,hi=P2-2600,P2+5400; H=json.load(open(sys.argv[3])); f=open(sys.argv[2],'rb'); f.seek(H['8'][0]+lo-401); c=model(enc[np.frombuffer(f.read(hi-lo+801).upper(),np.uint8)][None])[0]
+x=np.array([i+lo-400-P2 for i in range(15,len(c)-15) if c[i]>=25 and c[i]>=c[max(15,i-25):i+26].max() and lo<=i+lo-400<=hi]); n=sum(((x>=a)&(x<=b)).any() for a,b in MAP); W=hi-lo; X=(x-(lo-P2)+rng.integers(0,W,20000)[:,None])%W+(lo-P2); ch=sum(((X>=a)&(X<=b)).any(1).astype(int) for a,b in MAP)
+print(f'MYC: {len(x)} predicted bends, {n} of 12 mapped stretches hold one; placed anywhere: {ch.mean():.1f} on average, at least as many in {(ch>=n).mean():.0%} of shifts')
+# random: r 0.095 [0.077, 0.116]; +0.42 SD; direction 0.465 and 0.694. yeast: r 0.112 [0.101, 0.124]; +0.31 SD; 0.473 and 0.629. MYC: 11 bends, 4 of 12, 2.8 by chance (28%)

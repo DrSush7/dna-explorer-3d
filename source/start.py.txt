@@ -1,0 +1,24 @@
+# start.json: the gene list as columns, for a quick start of the page. Same content as genes.json (rows), which stays as the documented file.
+# usage: start.py <folder with genes.json> ; checked by start_check.mjs, which rebuilds the rows with the page's own code and compares them all
+import json,sys
+D=sys.argv[1].rstrip('/')+'/'; G=json.load(open(D+'genes.json')); dic=lambda k: list(dict.fromkeys(g[k] for g in G))
+grp,bio=dic(6),dic(7); A='abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ'; assert len(grp)<=52 and len(bio)<=52
+W=len(G[0]); assert W==14 and all(len(g)==14 for g in G); assert all(g[1].startswith('ENSG') and len(g[1])==15 for g in G) or print('ids', [g[1] for g in G if len(g[1])!=15][:5])
+pc=[-1]*25; st=[]
+for g in G: st.append(g[3]-(pc[g[2]] if pc[g[2]]>=0 else 0)); pc[g[2]]=g[3]
+chr_=[]; 
+for g in G:
+    if chr_ and chr_[-1][0]==g[2]: chr_[-1][1]+=1
+    else: chr_.append([g[2],1])
+o={'n':len(G),'w':W,'name':'\n'.join('' if g[0]==g[1] else g[0] for g in G),'id':[int(g[1][4:]) for g in G],'chr':chr_,'st':st,'len':[g[4]-g[3] for g in G],
+   'strand':''.join('+' if g[5]==1 else '-' for g in G),'grp':grp,'g':''.join(A[grp.index(g[6])] for g in G),'bio':bio,'b':''.join(A[bio.index(g[7])] for g in G)}
+dd=dic(8); cnt={}
+for g in G: cnt[g[8]]=cnt.get(g[8],0)+1
+com=[d for d in dd if cnt[d]>1]; ix={d:i for i,d in enumerate(com)}; o['dc']=com; o['d']='\n'.join(('\t%d'%ix[g[8]]) if g[8] in ix else g[8] for g in G); assert not any('\n' in str(g[8]) or '\t' in str(g[8]) for g in G)
+for k in range(9,W):   # mostly one value: the exceptions only
+    c={}
+    for g in G: v=json.dumps(g[k]); c[v]=c.get(v,0)+1
+    base=json.loads(max(c,key=c.get)); ex=[(i,g[k]) for i,g in enumerate(G) if g[k]!=base]; p=0; gap=[]
+    for i,_ in ex: gap.append(i-p); p=i
+    o['x%d'%k]=[base,gap,[v for _,v in ex]]
+s=json.dumps(o,ensure_ascii=False,separators=(',',':')); open(D+'start.json','w').write(s); import gzip; print('start.json',len(s.encode()),'gz',len(gzip.compress(s.encode(),6)),'| genes.json gz',len(gzip.compress(open(D+'genes.json','rb').read(),6)))

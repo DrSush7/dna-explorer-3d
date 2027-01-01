@@ -1,4 +1,46 @@
 /data/*
   Cache-Control: public, max-age=31536000, immutable
+/fonts/*
+  Cache-Control: public, max-age=31536000, immutable
+/ab/*
+  Cache-Control: public, max-age=604800, stale-while-revalidate=31536000
+/am/*
+  Cache-Control: public, max-age=604800, stale-while-revalidate=31536000
+/cards/*
+  Cache-Control: public, max-age=604800, stale-while-revalidate=31536000
+/cstate/*
+  Cache-Control: public, max-age=604800, stale-while-revalidate=31536000
+/dna/*
+  Cache-Control: public, max-age=604800, stale-while-revalidate=31536000
+/intr/*
+  Cache-Control: public, max-age=604800, stale-while-revalidate=31536000
+/meth/*
+  Cache-Control: public, max-age=604800, stale-while-revalidate=31536000
+/mref/*
+  Cache-Control: public, max-age=604800, stale-while-revalidate=31536000
+/mut/*
+  Cache-Control: public, max-age=604800, stale-while-revalidate=31536000
+/seq/*
+  Cache-Control: public, max-age=604800, stale-while-revalidate=31536000
+/struct/*
+  Cache-Control: public, max-age=604800, stale-while-revalidate=31536000
+/start.json
+  Cache-Control: public, max-age=604800, stale-while-revalidate=31536000
+/chrom.json
+  Cache-Control: public, max-age=604800, stale-while-revalidate=31536000
+/fold.json
+  Cache-Control: public, max-age=604800, stale-while-revalidate=31536000
+/fold_whole.json
+  Cache-Control: public, max-age=604800, stale-while-revalidate=31536000
+/gaps.json
+  Cache-Control: public, max-age=604800, stale-while-revalidate=31536000
+/telo.json
+  Cache-Control: public, max-age=604800, stale-while-revalidate=31536000
+/stem.json
+  Cache-Control: public, max-age=604800, stale-while-revalidate=31536000
+/bend.json
+  Cache-Control: public, max-age=604800, stale-while-revalidate=31536000
+/app.js
+  Cache-Control: public, max-age=604800, stale-while-revalidate=31536000
 /source/*
   X-Robots-Tag: noindex

@@ -106,29 +106,40 @@ function tick(now) {
 
 // a horizontal double helix: two backbones half a turn apart, base-pair rungs, beads at the backbones, faint drifting motes;
 // the ends fade out. Fewer, tighter turns as it shrinks into the folded piece.
-function drawHelix(it, w, h, e) {
-  const cv = it.cv, dpr = Math.min(2, devicePixelRatio || 1), W = Math.max(1, Math.round(w * dpr)), H = Math.max(1, Math.round(h * dpr));
-  if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
-  const c = cv.getContext('2d'); c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, w, h);
-  const cy = h / 2, A = h * (0.34 - 0.06 * e), lam = 58 - 36 * e, k = (2 * Math.PI) / lam, ph = it.t * 2.2, glow = it.hover ? 1.3 : 1;
+function helix(c, w, h, e, ph, glow, x0 = 0) {
+  const cy = h / 2, A = h * (0.34 - 0.06 * e), lam = LAM - 34 * e, k = (2 * Math.PI) / lam;
   const yA = (x) => cy + A * Math.sin(k * x + ph), yB = (x) => cy - A * Math.sin(k * x + ph), dep = (x) => Math.cos(k * x + ph);
   // backbones split into the halves nearer and further from the viewer, each stroked once
-  const front = new Path2D(), back = new Path2D();
-  for (const [fy, sgn] of [[yA, 1], [yB, -1]]) for (let x = 0; x < w; x += 1.5) { const P = sgn * dep(x + 0.75) > 0 ? front : back; P.moveTo(x, fy(x)); P.lineTo(x + 1.7, fy(x + 1.7)); }
+  const front = new Path2D(), back = new Path2D(), r0 = x0 < 0 ? 4 - LAM : 4;
+  for (const [fy, sgn] of [[yA, 1], [yB, -1]]) for (let x = x0; x < w; x += 1.5) { const P = sgn * dep(x + 0.75) > 0 ? front : back; P.moveTo(x, fy(x)); P.lineTo(x + 1.7, fy(x + 1.7)); }
   c.lineCap = 'round';
   c.strokeStyle = `rgba(55,125,255,${(0.55 * glow).toFixed(3)})`; c.lineWidth = 1.2; c.stroke(back);
   // base-pair rungs
   c.beginPath();
-  for (let x = 4; x < w - 3; x += 7) { c.moveTo(x, yA(x)); c.lineTo(x, yB(x)); }
+  for (let x = r0; x < w - 3; x += 7) { c.moveTo(x, yA(x)); c.lineTo(x, yB(x)); }
   c.strokeStyle = `rgba(150,225,255,${(0.32 * glow).toFixed(3)})`; c.lineWidth = 1; c.stroke();
   c.shadowColor = 'rgba(63,212,255,.9)'; c.shadowBlur = 7 * glow;
   c.strokeStyle = `rgba(120,230,255,${Math.min(1, 0.95 * glow).toFixed(3)})`; c.lineWidth = 2; c.stroke(front);
   c.shadowBlur = 0;
   // beads where the rungs meet the backbones, larger on the near side
-  for (let x = 4; x < w - 3; x += 14) for (const [fy, sgn] of [[yA, 1], [yB, -1]]) {
+  for (let x = r0; x < w - 3; x += 14) for (const [fy, sgn] of [[yA, 1], [yB, -1]]) {
     const d = sgn * dep(x); if (d < -0.3) continue;
     c.fillStyle = `rgba(215,247,255,${Math.min(1, (0.45 + 0.55 * d) * glow).toFixed(3)})`; c.beginPath(); c.arc(x, fy(x), 0.9 + 1.2 * Math.max(0, d), 0, Math.PI * 2); c.fill();
   }
+}
+// At rest the strand repeats every 56 px (8 rungs), so one turn is drawn once for each of 48 positions of its rotation and then only laid out side by side: the glow is costly to draw afresh.
+const LAM = 56, TURNS = 48, tiles = new Map();
+function tileOf(h, dpr, ph) {
+  const n = Math.floor(ph / (2 * Math.PI) * TURNS) % TURNS, key = `${h}|${dpr}|${n}`; let cv = tiles.get(key);
+  if (!cv) { if (tiles.size > 400) tiles.clear(); cv = document.createElement('canvas'); cv.width = LAM * dpr; cv.height = Math.max(1, Math.round(h * dpr)); const c = cv.getContext('2d'); c.setTransform(dpr, 0, 0, dpr, 0, 0); helix(c, LAM + 60, h, 0, n / TURNS * 2 * Math.PI, 1, -60); tiles.set(key, cv); }
+  return cv;
+}
+function drawHelix(it, w, h, e) {
+  const cv = it.cv, dpr = Math.min(2, devicePixelRatio || 1), W = Math.max(1, Math.round(w * dpr)), H = Math.max(1, Math.round(h * dpr));
+  if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
+  const c = cv.getContext('2d'), ph = it.t * 2.2, cy = h / 2;
+  if (e < 0.001 && !it.hover && Number.isInteger(LAM * dpr)) { c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, W, H); c.fillStyle = c.createPattern(tileOf(h, dpr, ph), 'repeat-x'); c.fillRect(0, 0, W, H); c.setTransform(dpr, 0, 0, dpr, 0, 0); }
+  else { c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, w, h); helix(c, w, h, e, ph, it.hover ? 1.3 : 1); }
   // drifting motes
   for (let i = 0; i < Math.max(3, w / 22); i++) {
     const sx = (i * 97.13 + it.t * (6 + (i % 5))) % (w + 10), yy = cy + Math.sin(i * 2.3 + it.t * 0.9) * h * 0.45, a = 0.25 + 0.35 * Math.sin(i + it.t * 3) ** 2;

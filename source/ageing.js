@@ -4,6 +4,7 @@
 // 255 no data) and change per decade (10 bits, 512 + percentage points × 20; 0 = no clear change).
 // Blood: Hannum et al. 2013, 656 people (GSE40279). Other tissues: GTEx, Oliva et al. 2023 (GSE213478), ages in ten-year bands.
 // Both refitted on 26 Dec 2026 with the cell mix taken into account (ageing/refit.py). ck: people in a second study not used here, and the share of changes that go the same way in it; few: the same in words where only a handful could be tested (ageing/replication.csv).
+import { get } from './net.js';
 import { esc } from './anatomy.js';
 import { STATES, NM as NCELL, ORDER, stemAt } from './stem.js';
 import { CELLS } from './atlas.js';
@@ -16,7 +17,7 @@ const NS = 12, NT = TIS.length, W = 10 + NT * 3 + NS, V64 = new Uint8Array(128);
 const files = new Map();
 export function ageFile(c) { // chromosome index → decoded arrays; null where neither study has data (X, Y, mtDNA)
   if (c > 21) return Promise.resolve(null);
-  if (!files.has(c)) files.set(c, fetch(`am/${c}.json`).then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); }).then(({ n, d }) => {
+  if (!files.has(c)) files.set(c, get(`am/${c}.json`).then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); }).then(({ n, d }) => {
     const w = d.length / n, more = w === W; // an older copy of the file, without the cell states, is 37 characters wide
     const pos = new Int32Array(n), num = new Int32Array(n), lev = new Uint8Array(n * NT), chg = new Int16Array(n * NT), st = new Uint8Array(n * NS), v = (k) => V64[d.charCodeAt(k)]; let p = 0;
     for (let i = 0, o = 0; i < n; i++, o += w) {

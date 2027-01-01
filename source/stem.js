@@ -1,6 +1,7 @@
 // From stem cell to tissue: how the same promoter is methylated, and how much RNA the gene makes, in stem cells, in the blood cells they give rise to, and in tissue.
 // Methylation of states 0–11 rides in the ageing file (ageing.js): 12 characters per CpG, 0–62 = 0–100% methylated, 63 = not measured.
 // stem.json holds the rest: RNA per gene and cell type, and methylation of states 12–13 at the CpGs of an older array.
+import { get } from './net.js';
 import { esc } from './anatomy.js';
 import { strands } from './rna.js';
 export const NS = 12;
@@ -36,7 +37,7 @@ export const BLOCK = { p: { label: 'Pluripotent cells', col: '#c77dff' }, s: { l
 let X = null, xP = null;
 const A64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/', V = new Uint8Array(128); for (let i = 0; i < 64; i++) V[A64.charCodeAt(i)] = i;
 export function stemData() {
-  return xP || (xP = fetch('stem.json').then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); }).then((D) => {
+  return xP || (xP = get('stem.json').then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); }).then((D) => {
     const at = new Map(), old = new Map(), v = (s, i) => V[s.charCodeAt(i)]; let g = 0; D.g.forEach((d, i) => { g += d; at.set(g, i); });
     for (let i = 0; i < D.m.length; i += 7) { let n = 0; for (let j = 0; j < 5; j++) n = n * 64 + v(D.m, i + j); old.set(n, [v(D.m, i + 5) / 62, v(D.m, i + 6) / 62]); }
     const sq = new Set(); g = 0; (D.sq || []).forEach((d) => sq.add(g += d)); // genes whose array probe missed RNA that sequencing finds

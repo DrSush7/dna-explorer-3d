@@ -13,7 +13,20 @@ def sub(a,b):
     global t; assert t.count(a)==1,(t.count(a),a[:60]); t=t.replace(a,b)
 sub('<link rel="artifact-thumbnail" href="thumb.png">\n',f'<link rel="icon" href="{icon}">\n')
 sub(re.search(r'<meta name="claude:search"[^>]*>',t)[0],f'<meta name="description" content="{html.escape(short)}">\n<meta property="og:title" content="DNA Explorer 3D">\n<meta property="og:description" content="{html.escape(short)}">\n<meta property="og:type" content="website">\n<meta property="og:image" content="{SITE}thumb.png">{own}\n<meta name="twitter:card" content="summary_large_image">')
-sub('<script src="app.js"></script>',f"<script>window.DATA_DIR='data/'</script>\n<script src=\"app.js?v={v}\"></script>")
+# the compact gene list and the fonts; a short version of every data file or folder, so that browsers may keep them for good (src/net.js)
+import json,subprocess; subprocess.run([sys.executable,W+'pack/start.py',O],check=True); shutil.copytree(W+'fonts',O+'fonts',dirs_exist_ok=True)
+for f in ('start.py','start_check.mjs','bend_test.py'): put(W+'pack/'+f,'source/'+f+'.txt')
+DIRS='ab am cards cstate dna intr meth mref mut seq struct'.split(); FILES='start.json chrom.json fold.json fold_whole.json gaps.json telo.json stem.json bend.json'.split(); ver={}
+for d in DIRS:
+    h=hashlib.sha256()
+    for f in sorted(os.listdir(O+d)): h.update((f+sha(O+d+'/'+f)).encode())
+    ver[d]=h.hexdigest()[:8]
+for f in FILES: ver[f]=sha(O+f)[:8]
+pre=''.join(f'<link rel="preload" as="fetch" crossorigin fetchpriority="{"low" if f=="gaps.json" else "auto"}" href="{f}?v={ver[f]}">\n' for f in ('start.json','fold.json','chrom.json','gaps.json'))
+sub('<style>',f'<link rel="preload" as="script" fetchpriority="high" href="app.js?v={v}">\n{pre}<link rel="preload" as="font" type="font/woff2" crossorigin href="fonts/space-grotesk-latin.woff2">\n<link rel="preload" as="font" type="font/woff2" crossorigin href="fonts/inter-latin.woff2">\n<style>')
+# the loading screen is painted first; only then does the large script start
+sub('<script src="app.js"></script>',f"<script>window.DATA_DIR='data/';window.DATA_VER={json.dumps(ver,separators=(',',':'))};(function(){{var d=0,go=function(){{if(d++)return;var s=document.createElement('script');s.src='app.js?v={v}';document.body.appendChild(s)}};requestAnimationFrame(function(){{setTimeout(go,0)}});setTimeout(go,400)}})()</script>")
 open(O+'index.html','w').write(t)
-open(O+'_headers','w').write('/data/*\n  Cache-Control: public, max-age=31536000, immutable\n/source/*\n  X-Robots-Tag: noindex\n')   # Cloudflare Pages
+keep='  Cache-Control: public, max-age=31536000, immutable\n'; week='  Cache-Control: public, max-age=604800, stale-while-revalidate=31536000\n'   # data/ and fonts/ never change under a name; the others carry ?v= on the page
+open(O+'_headers','w').write(''.join(f'/{x}\n{keep}' for x in ('data/*','fonts/*'))+''.join(f'/{x}\n{week}' for x in [d+'/*' for d in DIRS]+FILES+['app.js'])+'/source/*\n  X-Robots-Tag: noindex\n')   # Cloudflare Pages
 open(O+'.nojekyll','w').write('')                                                                                              # GitHub Pages

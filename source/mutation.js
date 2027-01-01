@@ -1,6 +1,7 @@
 // Disease mutations: small pathogenic and likely pathogenic variants from ClinVar, per gene (mut/{chromosome}.json, built by mutations/),
 // and what each one does. The effect is not looked up: the change is made in the gene's own letters and the piece, its codons, its
 // protein and its splice signals are worked out again from the changed letters.
+import { get } from './net.js';
 import { exonModel, translate, esc } from './anatomy.js';
 import { pieceRange, pieceCount, pieceName, residue, buildPiece } from './piecedata.js';
 export const GROUP = [ // colour groups; ty: consequence codes of the data file
@@ -10,7 +11,7 @@ export const GROUP = [ // colour groups; ty: consequence codes of the data file
 export const groupOf = (ty) => GROUP.findIndex((g) => g.ty.includes(ty));
 const V64 = new Uint8Array(128); 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'.split('').forEach((c, i) => { V64[c.charCodeAt(0)] = i; });
 const files = new Map(), W = 14, RC = { A: 'T', T: 'A', G: 'C', C: 'G' }, rc = (s) => [...s].reverse().map((c) => RC[c] || 'N').join('');
-const mutFile = (c) => { if (!files.has(c)) files.set(c, fetch(`mut/${c}.json`).then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); }).catch((e) => { files.delete(c); throw e; })); return files.get(c); };
+const mutFile = (c) => { if (!files.has(c)) files.set(c, get(`mut/${c}.json`).then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); }).catch((e) => { files.delete(c); throw e; })); return files.get(c); };
 // how many each gene of a chromosome has, by its place in the chromosome
 export const mutCounts = (c) => mutFile(c).then((F) => (i) => (F.g[i] ? F.g[i][0].length / W : 0));
 // all mutations of one gene, in order along the + strand; null = none known. at: gene index within its chromosome
