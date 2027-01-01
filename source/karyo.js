@@ -130,6 +130,12 @@ const KARYO_LAYOUTS = [
 ];
 const KSCALE_H = 9.5, K_R = 0.42, K_SLOT = 4.1, K_ROWGAP = 3.1, K_HOVER = 1.34;
 
+// one object of every material of the first view, to have its shaders compiled before the data are there
+export function karyoSeed() {
+  const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(40, 1, 0.1, 500), g = new THREE.BufferGeometry(); scene.background = new THREE.Color('#03142a'); lights(scene); bgPoints(scene);
+  for (const k of ['position', 'normal', 'color']) g.setAttribute(k, new THREE.Float32BufferAttribute(new Float32Array(9), 3)); g.setIndex([0, 1, 2]);
+  scene.add(new THREE.Mesh(g, chromMat()), new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: '#ffb36b', emissive: '#ff8a3d', emissiveIntensity: 0.5, roughness: 0.4 }))); return { scene, camera };
+}
 export class KaryoScene {
   constructor(chroms, layer, onPick) {
     this.chroms = chroms; this.layer = layer; this.onPick = onPick;

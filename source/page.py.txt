@@ -22,8 +22,8 @@ for d in DIRS:
     for f in sorted(os.listdir(O+d)): h.update((f+sha(O+d+'/'+f)).encode())
     ver[d]=h.hexdigest()[:8]
 for f in FILES: ver[f]=sha(O+f)[:8]
-pre=''.join(f'<link rel="preload" as="fetch" crossorigin href="{f}?v={ver[f]}">\n' for f in ('start.json','fold.json','chrom.json','gaps.json'))
-sub('<style>',f'<link rel="preload" as="script" href="app.js?v={v}">\n{pre}<link rel="preload" as="font" type="font/woff2" crossorigin href="fonts/space-grotesk-latin.woff2">\n<link rel="preload" as="font" type="font/woff2" crossorigin href="fonts/inter-latin.woff2">\n<style>')
+pre=''.join(f'<link rel="preload" as="fetch" crossorigin fetchpriority="{"low" if f=="gaps.json" else "auto"}" href="{f}?v={ver[f]}">\n' for f in ('start.json','fold.json','chrom.json','gaps.json'))
+sub('<style>',f'<link rel="preload" as="script" fetchpriority="high" href="app.js?v={v}">\n{pre}<link rel="preload" as="font" type="font/woff2" crossorigin href="fonts/space-grotesk-latin.woff2">\n<link rel="preload" as="font" type="font/woff2" crossorigin href="fonts/inter-latin.woff2">\n<style>')
 # the loading screen is painted first; only then does the large script start
 sub('<script src="app.js"></script>',f"<script>window.DATA_DIR='data/';window.DATA_VER={json.dumps(ver,separators=(',',':'))};(function(){{var d=0,go=function(){{if(d++)return;var s=document.createElement('script');s.src='app.js?v={v}';document.body.appendChild(s)}};requestAnimationFrame(function(){{setTimeout(go,0)}});setTimeout(go,400)}})()</script>")
 open(O+'index.html','w').write(t)

@@ -13,11 +13,11 @@
 <meta property="og:url" content="https://dna-explorer-3d.pages.dev/">
 <link rel="canonical" href="https://dna-explorer-3d.pages.dev/">
 <meta name="twitter:card" content="summary_large_image">
-<link rel="preload" as="script" href="app.js?v=31e22838d1">
-<link rel="preload" as="fetch" crossorigin href="start.json?v=f0bfbf20">
-<link rel="preload" as="fetch" crossorigin href="fold.json?v=199a9562">
-<link rel="preload" as="fetch" crossorigin href="chrom.json?v=55c04ceb">
-<link rel="preload" as="fetch" crossorigin href="gaps.json?v=57eb78fd">
+<link rel="preload" as="script" fetchpriority="high" href="app.js?v=6ef7de125f">
+<link rel="preload" as="fetch" crossorigin fetchpriority="auto" href="start.json?v=f0bfbf20">
+<link rel="preload" as="fetch" crossorigin fetchpriority="auto" href="fold.json?v=199a9562">
+<link rel="preload" as="fetch" crossorigin fetchpriority="auto" href="chrom.json?v=55c04ceb">
+<link rel="preload" as="fetch" crossorigin fetchpriority="low" href="gaps.json?v=57eb78fd">
 <link rel="preload" as="font" type="font/woff2" crossorigin href="fonts/space-grotesk-latin.woff2">
 <link rel="preload" as="font" type="font/woff2" crossorigin href="fonts/inter-latin.woff2">
 <style>
@@ -653,7 +653,7 @@ mark{background:rgba(25,201,168,.35);color:#fff;border-radius:3px}
 .ocap span{display:block;margin-top:8px;font:400 14px/1.45 var(--body);color:#bcd6ef;text-shadow:0 0 12px rgba(0,10,30,.95)}
 .oskip{position:absolute;right:22px;bottom:22px;padding:7px 14px;border-radius:9px;border:1px solid rgba(159,216,255,.4);background:rgba(3,20,42,.6);color:#d6ecff;font:600 12px var(--body);cursor:pointer}
 .oskip:hover{background:rgba(63,212,255,.16)}
-body.opening #loading{background:none;z-index:61;justify-content:flex-end;padding-bottom:3vh;box-sizing:border-box;gap:8px;pointer-events:none;font-size:12px;color:var(--dim)}
+body.opening #loading{background:none;z-index:61;justify-content:flex-end;padding-bottom:10px;box-sizing:border-box;gap:5px;pointer-events:none;font-size:12px;color:var(--dim)}
 body.opening #intro{opacity:0!important;pointer-events:none}
 body.opening #intro .box{visibility:hidden}
 #card .replay{margin-top:10px;padding:6px 12px;border-radius:9px;border:1px solid rgba(63,212,255,.5);background:rgba(63,212,255,.1);color:#cfefff;font:600 12px var(--body);cursor:pointer}
@@ -951,6 +951,6 @@ body[data-level="7"] #telobar{display:flex}body[data-level="7"] #lvhint{display:
 <script>try{if(localStorage.getItem('gse.introSeen')==='1')document.getElementById('intro').classList.add('gone')}catch(e){}</script>
 <div id="loading"><div class="track"><div id="loadbar"></div></div><div id="loadmsg">Loading 58,487 genes…</div></div>
 
-<script>window.DATA_DIR='data/';window.DATA_VER={"ab":"8636d7bc","am":"c5c3f728","cards":"631f3595","cstate":"69c3a657","dna":"02264c6e","intr":"bf36fb88","meth":"cb48628f","mref":"48be968d","mut":"8f0ac59c","seq":"4931ff14","struct":"9e96d070","start.json":"f0bfbf20","chrom.json":"55c04ceb","fold.json":"199a9562","fold_whole.json":"0ae2a91a","gaps.json":"57eb78fd","telo.json":"1ba383af","stem.json":"ca7942a6","bend.json":"5f0d6c90"};(function(){var d=0,go=function(){if(d++)return;var s=document.createElement('script');s.src='app.js?v=31e22838d1';document.body.appendChild(s)};requestAnimationFrame(function(){setTimeout(go,0)});setTimeout(go,400)})()</script>
+<script>window.DATA_DIR='data/';window.DATA_VER={"ab":"8636d7bc","am":"c5c3f728","cards":"631f3595","cstate":"69c3a657","dna":"02264c6e","intr":"bf36fb88","meth":"cb48628f","mref":"48be968d","mut":"8f0ac59c","seq":"4931ff14","struct":"9e96d070","start.json":"f0bfbf20","chrom.json":"55c04ceb","fold.json":"199a9562","fold_whole.json":"0ae2a91a","gaps.json":"57eb78fd","telo.json":"1ba383af","stem.json":"ca7942a6","bend.json":"5f0d6c90"};(function(){var d=0,go=function(){if(d++)return;var s=document.createElement('script');s.src='app.js?v=6ef7de125f';document.body.appendChild(s)};requestAnimationFrame(function(){setTimeout(go,0)});setTimeout(go,400)})()</script>
 </body>
 </html>

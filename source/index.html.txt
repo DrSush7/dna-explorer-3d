@@ -639,7 +639,7 @@ mark{background:rgba(25,201,168,.35);color:#fff;border-radius:3px}
 .ocap span{display:block;margin-top:8px;font:400 14px/1.45 var(--body);color:#bcd6ef;text-shadow:0 0 12px rgba(0,10,30,.95)}
 .oskip{position:absolute;right:22px;bottom:22px;padding:7px 14px;border-radius:9px;border:1px solid rgba(159,216,255,.4);background:rgba(3,20,42,.6);color:#d6ecff;font:600 12px var(--body);cursor:pointer}
 .oskip:hover{background:rgba(63,212,255,.16)}
-body.opening #loading{background:none;z-index:61;justify-content:flex-end;padding-bottom:3vh;box-sizing:border-box;gap:8px;pointer-events:none;font-size:12px;color:var(--dim)}
+body.opening #loading{background:none;z-index:61;justify-content:flex-end;padding-bottom:10px;box-sizing:border-box;gap:5px;pointer-events:none;font-size:12px;color:var(--dim)}
 body.opening #intro{opacity:0!important;pointer-events:none}
 body.opening #intro .box{visibility:hidden}
 #card .replay{margin-top:10px;padding:6px 12px;border-radius:9px;border:1px solid rgba(63,212,255,.5);background:rgba(63,212,255,.1);color:#cfefff;font:600 12px var(--body);cursor:pointer}

@@ -46,8 +46,9 @@ export class Opener {
     const d2 = new THREE.DirectionalLight('#5fb0ff', 0.8); d2.position.set(-10, -6, -8); this.scene.add(d2);
     this.labels = []; this.fadeA = []; this.N = V(-1.6, 0.4, -0.6); this.B0 = this.N.clone().add(V(0.35, 0.75, 6.0)); this.B1 = this.N.clone().add(V(0.2, 0.45, 4.7));
     this.build();
-    box.style.visibility = 'hidden'; this.R.render(this.scene, this.cam); // compile shaders while the page loads
-    this.tS = -1; this.T0 = this.drift = 0; this.raf = requestAnimationFrame(() => this.frame());
+    box.style.visibility = 'hidden'; this.tS = -1; this.T0 = this.drift = 0; const go = () => { if (!this.over) this.raf = requestAnimationFrame(() => this.frame()); };
+    if (this.R.extensions.has('KHR_parallel_shader_compile')) this.R.compileAsync(this.scene, this.cam).then(go, go); // its shaders, without stopping the page
+    else { this.R.render(this.scene, this.cam); go(); }
   }
   label(text, at, t0, t1, cls = '') {
     const el = document.createElement('div'); el.className = 'olab ' + cls; el.innerHTML = `<i></i><span>${text}</span>`; this.labHost.appendChild(el);
@@ -192,6 +193,7 @@ export class Opener {
     this.raf = requestAnimationFrame(() => this.frame());
   }
   end() {
+    this.over = true;
     cancelAnimationFrame(this.raf); removeEventListener('keydown', this.onKey, true); removeEventListener('resize', this.onResize);
     this.reveal(1);
     this.scene.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); });
