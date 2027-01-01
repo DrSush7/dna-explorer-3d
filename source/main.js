@@ -1,8 +1,8 @@
 import * as THREE from 'three';
-import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
-import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
-import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { Glow } from './glow.js';
+import { Quality } from './quality.js';
+import { get } from './net.js';
+import { rowsOf } from './genelist.js';
 import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 import { RegionScene, REGION_TITLE, partPieces, toOffset, toGenomic, analyse, methColor, METH_CSS, bendModel, BEND_MIN } from './region.js';
 import { composeCard } from './content.js';
@@ -121,7 +121,7 @@ const _t1 = new THREE.Vector3(), _t2 = new THREE.Vector3();
 let FOLD = null, FOLD_META = null; const FOLDS = {};
 // a fold for each layout: fold.json (genes close together) and fold_whole.json (everything to scale)
 async function foldFor(whole) {
-  const n = whole ? 'fold_whole.json' : 'fold.json'; if (!FOLDS[n]) { const q = await fetch(n); if (!q.ok) throw new Error(q.status); FOLDS[n] = readFold(await q.json()); } return FOLDS[n];
+  const n = whole ? 'fold_whole.json' : 'fold.json'; if (!FOLDS[n]) { const q = await get(n); if (!q.ok) throw new Error(q.status); FOLDS[n] = readFold(await q.json()); } return FOLDS[n];
 }
 function readFold(o) {
   const FOLD = [];
@@ -260,11 +260,12 @@ function toGeo(buf) {
 // ───────────────────────── renderer / scene ─────────────────────────
 const canvasHost = document.getElementById('scene');
 const renderer = (() => {
-  try { return new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' }); } catch (e) { // without WebGL there is nothing to draw: say so instead of loading for ever
+  try { return new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' }); } catch (e) { // without WebGL there is nothing to draw: say so instead of loading for ever
     const m = document.getElementById('loadmsg'); m.textContent = 'This page draws in 3D and needs WebGL, which this browser doesn’t offer. Turn on graphics (hardware) acceleration in its settings, or try another browser.'; m.style.cssText = 'max-width:min(420px,86vw);text-align:center;line-height:1.6;color:#dbe9fb'; document.querySelector('#loading .track').style.display = 'none'; const i = document.getElementById('intro'); if (i) i.classList.add('gone'); throw e;
   }
 })();
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.75));
+const quality = new Quality((q) => { renderer.setPixelRatio(quality.ratio()); glow.setSize(innerWidth, innerHeight); document.body.classList.toggle('lite', q.lite); if (window.__bokeh && window.__bokeh.uniforms.uPR) window.__bokeh.uniforms.uPR.value = renderer.getPixelRatio(); });
+document.body.classList.toggle('lite', quality.step.lite); renderer.setPixelRatio(quality.ratio());
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.05;
@@ -282,12 +283,7 @@ const key = new THREE.DirectionalLight('#ffffff', 1.5); key.position.set(6, 9, 4
 const rim = new THREE.DirectionalLight('#4aa8ff', 1.4); rim.position.set(-8, -3, -10); camera.add(rim);
 camera.add(key.target, rim.target); // both lamps move with the camera; aimed at the world's origin, their direction changed from place to place and some stretches were overexposed
 
-const composer = new EffectComposer(renderer);
-const renderPass = new RenderPass(scene, camera);
-composer.addPass(renderPass);
-const bloom = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.8, 0.55, 0.62);
-composer.addPass(bloom);
-composer.addPass(new OutputPass());
+const glow = new Glow(renderer, { strength: 0.8, radius: 0.55, threshold: 0.62 });
 
 // materials
 const backboneMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.25, emissive: '#06213f', emissiveIntensity: 1 });
@@ -300,11 +296,12 @@ const rungMat = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.
 const nodeMat = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.35, metalness: 0.2 });
 const ringMat = new THREE.MeshBasicMaterial({ color: '#bfe8ff', transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false });
 const haloMat = new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.4, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.BackSide });
-const cylGeo = new THREE.CylinderGeometry(0.1, 0.1, 1, 8, 1, true);
+const cylGeo = new THREE.CylinderGeometry(0.1, 0.1, 1, 8, 1, true), cylFar = new THREE.CylinderGeometry(0.1, 0.1, 1, 4, 1, true);
 const lolliStalkGeo = new THREE.CylinderGeometry(0.045, 0.045, 1, 6, 1, true), lolliBallGeo = new THREE.SphereGeometry(0.28, 14, 10);
 const lolliStalkMat = new THREE.MeshBasicMaterial({ color: '#dfe9f7', transparent: true, opacity: 0.55 }), lolliBallMat = new THREE.MeshBasicMaterial({ color: '#ffffff' });
 const LOLLI_UP = new THREE.Color('#ffcf5a'), LOLLI_DN = new THREE.Color('#7dfcd6');
-const sphGeo = new THREE.SphereGeometry(1, 14, 10);
+const sphGeo = new THREE.SphereGeometry(1, 14, 10), sphMid = new THREE.SphereGeometry(1, 8, 6), sphFar = new THREE.SphereGeometry(1, 6, 4);
+const SHARED = new Set([cylGeo, cylFar, sphGeo, sphMid, sphFar]);
 const ringGeo = new THREE.TorusGeometry(R + 0.7, 0.07, 8, 80);
 
 const BASECOL = ['#2f7fd8', '#7cc4ff', '#1d5aa8', '#a8dcff'].map((h) => new THREE.Color(h));
@@ -530,7 +527,7 @@ function buildChunk(ci) {
       for (let k = 0; k < 2; k++) { bbPoint(k, s, p0); m4.compose(p0, q.identity(), sc.setScalar(0.36)); nodes.setMatrixAt(ni, m4); nodes.setColorAt(ni++, BBCOL[k]); }
     });
     nodes.count = ni;
-    group.add(halves, nodes);
+    group.add(halves, nodes); group.userData.lod = [halves, nodes];
   }
   caps.forEach((s) => {
     frameAt(s);
@@ -594,17 +591,24 @@ function buildChunk(ci) {
     group.add(sleeve);
   }
   scene.add(group);
-  const chunk = { ci, group, sleeve, ranges, bb: bbMesh, band };
-  chunks.set(ci, chunk);
+  const chunk = { ci, group, sleeve, ranges, bb: bbMesh, band, ctr: axisAt(s0 + CHUNK / 2, new THREE.Vector3()), lod: 0 };
+  chunk.half = Math.max(axisAt(s0, new THREE.Vector3()).distanceTo(chunk.ctr), axisAt(s1, new THREE.Vector3()).distanceTo(chunk.ctr));
+  chunks.set(ci, chunk); setLod(chunk);
   for (const gi of tourSet) if (ranges.has(gi) && gi !== selected) tint(gi, restTint(gi));
   if (selected >= 0 && ranges.has(selected)) tint(selected, selTint(selected, 1.75));
   if (hovered >= 0 && ranges.has(hovered) && hovered !== selected) tint(hovered, selTint(hovered, 1.6));
   refreshPick();
   (window.__ct || (window.__ct = [])).push(performance.now() - __t0);
 }
+// far parts of the strand are a few pixels across: their beads and rungs are drawn with fewer faces
+const LOD = [[cylGeo, sphGeo], [cylFar, sphMid], [cylFar, sphFar]];
+function setLod(ch) {
+  const m = ch.group.userData.lod; if (!m) return; const d = ch.ctr.distanceTo(camera.position) - ch.half, n = d < 34 ? 0 : d < 105 ? 1 : 2;
+  if (n !== ch.lod) { ch.lod = n; m[0].geometry = LOD[n][0]; m[1].geometry = LOD[n][1]; }
+}
 function disposeChunk(ch) {
   scene.remove(ch.group);
-  ch.group.traverse((o) => { if (o.geometry && o.geometry !== cylGeo && o.geometry !== sphGeo && o.geometry !== ringGeo && o.geometry !== lolliStalkGeo && o.geometry !== lolliBallGeo) o.geometry.dispose(); if (o.isInstancedMesh) o.dispose(); });
+  ch.group.traverse((o) => { if (o.geometry && !SHARED.has(o.geometry) && o.geometry !== ringGeo && o.geometry !== lolliStalkGeo && o.geometry !== lolliBallGeo) o.geometry.dispose(); if (o.isInstancedMesh) o.dispose(); });
   chunks.delete(ch.ci);
 }
 function disposeAll() { [...chunks.values()].forEach(disposeChunk); refreshPick(); }
@@ -1290,7 +1294,7 @@ let stopIdx = 2, curCard = null, cell = null;
 const chrFirst = new Array(25).fill(-1);
 const shardCache = new Map();
 function loadShard(c) {
-  if (!shardCache.has(c)) shardCache.set(c, fetch(`cards/${c}.json`).then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); }).catch((e) => { shardCache.delete(c); throw e; }));
+  if (!shardCache.has(c)) shardCache.set(c, get(`cards/${c}.json`).then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); }).catch((e) => { shardCache.delete(c); throw e; }));
   return shardCache.get(c);
 }
 function renderExpr() {
@@ -1666,12 +1670,13 @@ const hudChr = document.getElementById('hud-chr'), hudPos = document.getElementB
 // go: { g: gene to aim at, at: bp to aim at (default: the gene's start), back: units the camera stops short }
 // genes whose DNA has experimentally mapped intrinsic bends (curved without any protein bound)
 const CURVED = {
-  MYC: 'Gel-mobility mapping found 12 intrinsic bend sites across MYC, roughly every 700 bp but less regular in its exons (Ohki et al. 1998, Nucleic Acids Res.). Before the gene, two curved stretches lie about 450 to 1,700 bases upstream of its P1 promoter; the 400 bases next to the promoter are unusually straight (Kumar & Leffak 1989, Nucleic Acids Res.).',
+  MYC: 'Gel-mobility mapping found 12 intrinsic bend sites across MYC, roughly every 700 bp but less regular in its exons (Ohki et al. 1998, Nucleic Acids Res.). Before the gene, two curved stretches lie about 450 to 1,700 bases upstream of its P1 promoter; the 400 bases next to the promoter are unusually straight (Kumar & Leffak 1989, Nucleic Acids Res.). The bends drawn here are predicted, not these mapped ones: only 4 of the 12 mapped stretches hold a predicted bend, about as many as by chance.',
   HBB: 'Intrinsic bend sites recur about every 680 bp through the ε- and β-globin gene region; 5 were mapped around this gene (Wada-Kiyama & Kiyama 1996, DNA Res.). The authors suggest that such sites may help place nucleosomes rather than fold the DNA.',
   HBE1: 'Intrinsic bend sites recur about every 680 bp through the ε- and β-globin gene region; 10 were mapped around this gene (Wada-Kiyama & Kiyama 1996, DNA Res.). The authors suggest that such sites may help place nucleosomes rather than fold the DNA.',
   IGHM: 'Eleven intrinsic bend sites, about 650 bp apart, were mapped in the immunoglobulin μ locus; the row of sites runs on across the MYC–IGH rearrangements of three lymphoma cell lines (Ohki et al. 1998, Nucleic Acids Res.).',
 };
-const BEND_INFO = 'Every base-pair step tilts the helix a little, by its own roll and tilt, and turns it by its own twist (the wedge model of Bolshoy, McNamara, Harrington & Trifonov 1991, PNAS; values as tabulated by Goodsell & Dickerson 1994). Steps that recur once per helical turn (~10.5 bp) add up — AA/TT steps in A-tracts most of all — and the DNA curves with no protein bound; out of phase, they cancel. The helix here is laid along that model’s path using this stretch’s real sequence; each pink V marks a predicted bend of 25° or more within 31 bp and is opened to that angle.';
+const BEND_TRUST = 'How far to trust them: on 94,876 DNA pieces whose readiness to close into a loop was measured (Basu et al. 2020, Nature), the direction of a bend this strong lay within 45° of the measured one in 63–69% of pieces (25% by chance). But the model says little about how easily a piece loops (r = 0.1), and in MYC its bends mostly miss the sites mapped in gels.';
+const BEND_INFO = 'Every base-pair step tilts the helix a little, by its own roll and tilt, and turns it by its own twist (the wedge model of Bolshoy, McNamara, Harrington & Trifonov 1991, PNAS; values as tabulated by Goodsell & Dickerson 1994). Steps that recur once per helical turn (~10.5 bp) add up — AA/TT steps in A-tracts most of all — and the DNA curves with no protein bound; out of phase, they cancel. The helix here is laid along that model’s path using this stretch’s real sequence; each pink V marks a predicted bend of 25° or more within 31 bp and is opened to that angle. ' + BEND_TRUST;
 // full stretch drawn at level 4 (promoter … termination region): for the genes above, the model run on their bundled sequence;
 // for every other gene, sites from ab/{chr}_{k}.json — the same model run over the whole genome (hg38, gencode/bends.c): all
 // 8.1 M bends ≥ 25°, one file per 32 Mb, 4 base64 characters per bend (gap 12 bits, (deg−25)·2 6 bits, direction 6 bits; a gap
@@ -1681,7 +1686,7 @@ let bendData = null; const AB_BIN = 32e6, abFiles = new Map();
 const B64V = new Uint8Array(128); 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'.split('').forEach((ch, i) => { B64V[ch.charCodeAt(0)] = i; });
 function bendFile(c, k) {
   const key = `${c}_${k}`;
-  if (!abFiles.has(key)) abFiles.set(key, fetch(`ab/${key}.json`).then((r) => { if (r.status === 404) return { d: '' }; if (!r.ok) throw new Error(r.status); return r.json(); }).then((j) => {
+  if (!abFiles.has(key)) abFiles.set(key, get(`ab/${key}.json`).then((r) => { if (r.status === 404) return { d: '' }; if (!r.ok) throw new Error(r.status); return r.json(); }).then((j) => {
     const s = j.d, m = s.length >> 2, P = new Int32Array(m), D = new Uint8Array(m), A = new Uint8Array(m); let p = k * AB_BIN, n = 0;
     for (let i = 0; i < s.length; i += 4) {
       const v = B64V[s.charCodeAt(i)] << 18 | B64V[s.charCodeAt(i + 1)] << 12 | B64V[s.charCodeAt(i + 2)] << 6 | B64V[s.charCodeAt(i + 3)];
@@ -1719,7 +1724,7 @@ function fillBendPred(gi, bd) {
     el.textContent = bd.n ? `Predicted from its sequence: ${bd.n} bend${bd.n > 1 ? 's' : ''} of ${bd.min}° or more along the ${kb} kb drawn here${many} — each marked by a pink V opened to its angle.`
       : `Predicted from its sequence: no bend reaches ${bd.min}° along the ${kb} kb drawn here (strongest ${Math.round(bd.maxDeg)}°), so the gene is drawn straight. The mapped sites may involve weaker bends or features this model doesn’t capture.`;
   } else el.textContent = bd.n
-    ? `From its sequence alone, the wedge model predicts ${bd.n.toLocaleString()} bend${bd.n > 1 ? 's' : ''} of ${bd.min}° or more along the ${kb} kb drawn here${many}. The strip under the gene marks every one, taller for a sharper bend, and each pink V is opened to its bend’s angle. ${bd.n > 14 ? 'At full view the helix shows the major bends; zoom into a stretch and the rest appear, until every bend in view is drawn at its true spacing, angle and direction.' : 'The helix shows them all, each at its own angle and direction.'} Steps that recur once per helical turn — A·T runs most of all — add up, so the DNA curves with no protein bound. In a cell most of this DNA is also wound on nucleosomes, which these shapes leave out. No experiment has mapped this gene’s bends; for MYC the same model predicts 13 where gel mapping found 12, about 700 bp apart.`
+    ? `From its sequence alone, the wedge model predicts ${bd.n.toLocaleString()} bend${bd.n > 1 ? 's' : ''} of ${bd.min}° or more along the ${kb} kb drawn here${many}. The strip under the gene marks every one, taller for a sharper bend, and each pink V is opened to its bend’s angle. ${bd.n > 14 ? 'At full view the helix shows the major bends; zoom into a stretch and the rest appear, until every bend in view is drawn at its true spacing, angle and direction.' : 'The helix shows them all, each at its own angle and direction.'} Steps that recur once per helical turn — A·T runs most of all — add up, so the DNA curves with no protein bound. In a cell most of this DNA is also wound on nucleosomes, which these shapes leave out. ${BEND_TRUST}`
     : `From its sequence alone, the wedge model predicts no bend of ${bd.min}° or more along the ${kb} kb drawn here, so the gene is drawn straight. Weaker curvature isn’t drawn.`;
   if (bd.n) {
     const b = document.createElement('button'); b.className = 'seebend gostrong'; b.textContent = `Zoom to its strongest bend (${Math.round(bd.maxDeg)}°) ›`; el.after(b);
@@ -1750,7 +1755,7 @@ const TOUR = [
   { title: 'A chromosome folded on itself', sub: 'inactive X · superloops at DXZ4', go: { g: 'DANT1', back: 6 }, hi: ['DANT1', 'DANT2', 'FIRRE', 'XIST', 'NBDY'], dist: 20,
     text: 'The strands around you are other stretches of this same X chromosome. In female cells one X is silenced and folds into two huge domains that meet at the DXZ4 repeat, between DANT1 and DANT2. DXZ4 also loops out to touch FIRRE, the ICCE repeat inside NBDY, XIST and a site near 76 Mb, tens of Mb away along the DNA (Rao et al. 2014; Darrow et al. 2016). This X is drawn that way. Click a nearby strand to swim across to it.' },
   { title: 'DNA that bends by itself', sub: 'MYC · intrinsic curvature', go: { g: 'MYC', back: 4 }, hi: ['MYC'], action: { label: 'See MYC bend ›', part: null },
-    text: 'Some DNA is curved before any protein binds: each base-pair step tilts the helix a little, and steps that recur once per turn add up (A·T runs most of all). Gel-mobility mapping found 12 bend sites across MYC, about 700 bp apart (Ohki et al. 1998). The standard wedge model, run on MYC’s own sequence, predicts 13 bends of 25° or more in the 8.7 kb from its promoter to its termination region, on average 713 bp apart. Open the gene to see them as kinks, or its promoter to watch the helix bend.' },
+    text: 'Some DNA is curved before any protein binds: each base-pair step tilts the helix a little, and steps that recur once per turn add up (A·T runs most of all). Gel-mobility mapping found 12 bend sites across MYC, about 700 bp apart (Ohki et al. 1998). The kinks drawn on a gene are predictions: the standard wedge model, run on MYC’s own letters, gives 13 bends of 25° or more in 8.7 kb. They keep about the same spacing but mostly fall elsewhere: 4 of the 12 mapped stretches hold one, about as many as by chance. Open the gene to see them as kinks, or its promoter to watch the helix bend.' },
   { title: 'One letter, one disease', sub: 'HBB · the sickle-cell mutation', go: { g: 'HBB', back: 4 }, hi: ['HBB', 'HBD', 'HBG1', 'HBG2', 'HBE1'], action: { label: 'Swap the letter ›', mut: 15333 },
     text: 'HBB makes one half of adult haemoglobin. If a single A in its first exon becomes a T, the seventh codon calls for valine instead of glutamate, and the red cells of people with two such copies turn stiff and sickle-shaped when oxygen runs low. Its neighbours are sister genes: HBE1, HBG1 and HBG2 do the same job before birth. Open it to see the letter change.' },
   { title: 'The gene that guards the ends', sub: 'TERT · 1.25 Mb from the tip of 5p', go: { g: 'TERT', back: 5 }, hi: ['TERT'], action: { label: 'Fly to the telomere ›', telo: 'p' },
@@ -1838,7 +1843,7 @@ let karyo = null, chromS = null, geneS = null, exonS = null, regionS = null, pie
 const chrTotal = new Array(25).fill(0);
 const lvLayer = { 1: document.getElementById('lv1'), 2: document.getElementById('lv2'), 4: document.getElementById('lv4'), 5: document.getElementById('lv5'), 6: document.getElementById('lv6'), 7: document.getElementById('lv7'), 8: document.getElementById('lv8'), 9: document.getElementById('lv9'), 10: document.getElementById('lv10') };
 const structCache = new Map(), seqCache = new Map(), stObj = new Map();
-function loadJSON(url) { return fetch(url).then((r) => (r.ok ? r.json() : null)).catch(() => null); }
+function loadJSON(url) { return get(url).then((r) => (r.ok ? r.json() : null)).catch(() => null); }
 function structOf(gi) {
   const c = G[gi][2];
   if (!structCache.has(c)) structCache.set(c, loadJSON(`struct/${c}.json`));
@@ -1860,14 +1865,14 @@ const rankOf = (n) => (n === 9 ? 3.5 : n); // the enhancers' level shows more of
 function sceneOf(n) { return n === 1 ? karyo : n === 2 ? chromS : n === 4 ? geneS : n === 5 ? (lvPart === 'cds' ? exonS : regionS) : n === 6 ? pieceS : n === 7 ? teloS : n === 8 ? atomS : n === 9 ? enhS : null; }
 function activeScene() { return sceneOf(level); }
 
-function setupLevels() {
+async function setupLevels() {
   karyo = new KaryoScene(CHROMS, lvLayer[1], (c) => goChromosome(c));
-  chromS = new ChromScene(CHROMS, lvLayer[2]);
+  await breathe(); chromS = new ChromScene(CHROMS, lvLayer[2]);
   chromS.onGene = (gi) => goStrand(gi);
   chromS.bandInfo = chromBandHTML; chromS.canvas = renderer.domElement; chromS.renderer = renderer;
   minimiser(chromS.cutCap, foldable(chromS.cutCap, { edge: 'bottom', shown: () => level === 2 && +chromS.cutCap.style.opacity > 0.5, gapR: 62, label: 'note' }), '.cx', 'note');
   ov = new Overlay({ G, slot: document.getElementById('ovslot'), onChange: ovChanged, go: (gi) => { if (level === 3) { ensureVis(gi); highlightGene(gi, true); } else if (level >= 4) goGene(gi); else goStrand(gi); } });
-  geneS = new GeneScene(lvLayer[4], onRegion);
+  await breathe(); geneS = new GeneScene(lvLayer[4], onRegion);
   geneS.onCpG = (j) => showCpG(j);
   geneS.onWindow = (t) => { const w = document.getElementById('gwin'); w.textContent = t; w.hidden = !t || level !== 4; };
   exonS = new ExonScene(lvLayer[5], (p) => goPiece(lvGene, p));
@@ -1875,8 +1880,8 @@ function setupLevels() {
   pieceS.onBase = (o) => goAtoms(o); atomS = new AtomScene(lvLayer[9], { onBase: () => { if (level === 8) atomPanel(); }, onStep: stepAtoms, onMeth: atomMeth, onAa: () => atomShow('.atomaa') });
   enhS = new EnhScene(lvLayer[10], { onPick: (i) => enhPick(i), onGene: (gi) => goEnh(gi, { keep: true }), onState: () => enhButtons() });
   chromS.onTip = (arm) => goTelo(lvChr, arm);
-  teloS = new TeloScene(lvLayer[8], { onBack: () => goBack(), onProtein: (g) => { if (hasGene(g)) goGene(lower.indexOf(g.toLowerCase())); }, onState: () => teloButtons() });
-  regionS = new RegionScene(lvLayer[6], (p) => onRegionPos(p)); regionS.onBase = (o) => goAtomsPart(o);
+  await breathe(); teloS = new TeloScene(lvLayer[8], { onBack: () => goBack(), onProtein: (g) => { if (hasGene(g)) goGene(lower.indexOf(g.toLowerCase())); }, onState: () => teloButtons() });
+  await breathe(); regionS = new RegionScene(lvLayer[6], (p) => onRegionPos(p)); regionS.onBase = (o) => goAtomsPart(o);
   document.getElementById('crumbs').addEventListener('click', (e) => {
     const b = e.target.closest('[data-lv]'); if (!b) return;
     const n = +b.dataset.lv;
@@ -1932,10 +1937,7 @@ function frozenTarget() {
   return rtFrozen;
 }
 function renderLevelToTexture(n) {
-  composer.renderToScreen = false;
-  drawLevel(n);
-  composer.renderToScreen = true;
-  return composer.readBuffer.texture;
+  glow.renderToScreen = false; const x = drawLevel(n); glow.renderToScreen = true; return x;
 }
 function captureFrame() {
   const t = renderLevelToTexture(level), rt = frozenTarget();
@@ -2719,7 +2721,7 @@ function onRegionPos() {
 let lvPiece = -1, curPiece = null; const intrFiles = new Map(), geneSrc = { gi: -1, p: null, v: null };
 function intrOf(gi, st) {
   let f = INTR.length - 1; while (f > 0 && INTR[f] > gi) f--;
-  if (!intrFiles.has(f)) { intrFiles.set(f, fetch(`intr/${f}.json`).then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); }).catch((e) => { intrFiles.delete(f); throw e; })); }
+  if (!intrFiles.has(f)) { intrFiles.set(f, get(`intr/${f}.json`).then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); }).catch((e) => { intrFiles.delete(f); throw e; })); }
   return intrFiles.get(f).then((o) => unpackIntrons(o[String(gi - INTR[f])], st));
 }
 // The long introns come with the page as their two ends; the letters between arrive from the genome's own files (letters.js) a moment later and replace them.
@@ -3198,7 +3200,7 @@ function renderMutCard(show) {
   const v = mutSel, L = mutOrder(), X = mutX && mutX.v === v ? mutX : null, keep = card.scrollTop; s.innerHTML = `<h3>Disease mutations</h3>${mutCard({ Q, v, D: X && X.D, R: X && X.X && X.X.R, can: !!(X && X.X && v.at), swapped: mutSwapped(), lv: level === 8 ? 6 : level, chrom: G[gi][2] === MT ? 'MT' : 'chr' + CHR[G[gi][2]], at: L.indexOf(v) + 1, of: L.length, high: mutHigh, famous: v && famousOf(v), here: mutNote ? `${mutNote}.` : '' })}`; card.scrollTop = keep;
   s.querySelectorAll('.mswap button').forEach((b) => (b.onclick = () => mutSwap(b.dataset.s === '1'))); s.querySelectorAll('.mhgt button').forEach((b) => (b.onclick = () => { const h = b.dataset.h === '1'; if (h === mutHigh) return; mutHigh = h; if (mutA) { mutA.high = h; const W = agePlace(true); if (W && W.S.age) { W.S.age.high = h; W.S.ageChanged = true; } if (geneS) geneS.trackW = 0; } renderMutCard(); })); const go = s.querySelector('.mgo'); if (go) go.onclick = () => goMut(gi, v.id, true); if (show) s.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
 }
-const mutTop = () => mutTopP || (mutTopP = fetch('mut/top.json').then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); }).catch((e) => { mutTopP = null; throw e; }));
+const mutTop = () => mutTopP || (mutTopP = get('mut/top.json').then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); }).catch((e) => { mutTopP = null; throw e; }));
 // from a card, a list or the tour: open the exon or intron with this mutation; swap: then change the letters
 function goMut(gi, id, swap) {
   const c = G[gi][2], from = level; structOf(gi).then((st) => mutsOf(c, gi - chrFirst[c], st).then((Q) => { const v = Q && Q.L.find((x) => x.id === id), at = v && siteOf(v, st); if (!at || switching || level !== from) return; mutSwap(false); ageBar.on = false; ageBar.play = 0; stemBar.on = false; tfBar.on = false; noMref(); mutBar.on = true; mutWant = { gi, id, swap }; mutSel = null; ageBar.paint(); mutBar.paint(); goPiece(gi, at.p); })).catch((e) => { console.warn(e); const h = document.getElementById('lvhint'); h.textContent = 'The mutation data could not be loaded. Check your connection and try again.'; flashHint(); });
@@ -3433,20 +3435,19 @@ function loop(now) {
   if (nucLens.on && (level !== 3 || document.getElementById('tip').style.display === 'none')) nucLens.hide();
   const dt = Math.min(0.05, (now - prevT) / 1000); prevT = now;
   try {
-    if (trans) transFrame(dt, now);
-    else { stepLevel(level, dt, now); drawLevel(level); }
+    if (trans) { transFrame(dt, now); quality.pause(); }
+    else { stepLevel(level, dt, now); drawLevel(level); if (!opener) quality.tick(now); }
   } catch (e) { console.error(e); if (trans) endTransition(); }
   requestAnimationFrame(loop);
 }
 function drawLevel(n) {
   if (n !== 3) {
     const S = sceneOf(n);
-    bloom.strength = n === 1 ? 0.32 : n === 2 ? 0.42 : 0.62;
-    renderPass.scene = S.scene; renderPass.camera = S.camera;
-  } else { renderPass.scene = scene; renderPass.camera = camera; bloom.strength = 0.8; }
-  composer.render();
+    glow.strength = n === 1 ? 0.32 : n === 2 ? 0.42 : 0.62; return glow.render(S.scene, S.camera);
+  }
+  glow.strength = 0.8; return glow.render(scene, camera);
 }
-let xoL = 0, sided = false;
+let xoL = 0, sided = false, cellN = 0, cellDt = 0;
 function stepLevel(n, dt, now) {
   if (n !== 3) {
     const S = sceneOf(n);
@@ -3458,7 +3459,7 @@ function stepLevel(n, dt, now) {
     xoL += ((left ? 152 : 0) - xoL) * (1 - Math.pow(0.002, dt)); const xo = (side ? 200 : 0) - xoL, yo = n === 1 ? -26 : n === 2 ? -18 : -10;
     S.camera.setViewOffset(innerWidth, innerHeight, xo, yo, innerWidth, innerHeight);
     el.style.cursor = n === 2 ? (drag ? 'grabbing' : chromS.hoverBp >= 0 ? 'pointer' : 'grab') : S.hover >= 0 || S.hoverI >= 0 || S.hoverAge >= 0 || S.hoverB != null ? 'pointer' : 'default';
-    if (n === 4 && cell && open) cell.render(dt);
+    if (n === 4 && cell && open) { cellDt += dt; if (++cellN % 2 === 0 || window.__hold) { cell.render(cellDt); cellDt = 0; } } // the small picture of the cell moves slowly: every other frame is enough
     return;
   }
   // keyboard travel
@@ -3487,7 +3488,7 @@ function stepLevel(n, dt, now) {
   dist += (distT - dist) * (1 - Math.pow(0.002, dt));
 
   camSide += (sideAt(f) - camSide) * (1 - Math.pow(0.3, dt));
-  updateChunks();
+  updateChunks(); for (const ch of chunks.values()) setLod(ch);
   cameraTargets();
   const kPos = 1 - Math.pow(0.0008, dt);
   if (jump) {
@@ -3526,42 +3527,57 @@ window.addEventListener('resize', () => {
   if (cell) cell.resize();
   [karyo, chromS, geneS, exonS, regionS, pieceS].forEach((S) => { if (S) S.fit(); });
   camera.aspect = window.innerWidth / window.innerHeight; camera.updateProjectionMatrix();
-  renderer.setSize(window.innerWidth, window.innerHeight); composer.setSize(window.innerWidth, window.innerHeight);
+  renderer.setPixelRatio(quality.ratio()); renderer.setSize(window.innerWidth, window.innerHeight); glow.setSize(window.innerWidth, window.innerHeight);
   drawMinimap();
 });
 
 // ───────────────────────── boot ─────────────────────────
+// Shaders are compiled ahead, in the background where the browser can: a level's first picture then comes without a stop.
+function warm(sc, cam, first) {
+  const jobs = [], on = (target, s) => { renderer.setRenderTarget(target); try { jobs.push(renderer.compileAsync(s, cam)); } catch (e) { console.warn(e); } renderer.setRenderTarget(null); };
+  on(glow.rt, sc);
+  if (first) { const g = new THREE.PlaneGeometry(1, 1), set = (M) => { const s = new THREE.Scene(); M.forEach((m) => s.add(new THREE.Mesh(g, m))); return s; }, M = glow.materials(); on(glow.rt, set(M.slice(0, -1))); on(null, set(M.slice(-1))); }
+  return Promise.race([Promise.all(jobs), new Promise((r) => setTimeout(r, 2500))]);
+}
+// while nothing else is going on after the start: the strand's first pieces and the shaders of the next levels
+async function warmNext() {
+  const idle = () => new Promise((r) => (window.requestIdleCallback ? requestIdleCallback(r, { timeout: 1500 }) : setTimeout(r, 200)));
+  for (let i = 0; i < 6 && level !== 3; i++) { await idle(); if (trans) { i--; await new Promise((r) => setTimeout(r, 400)); continue; } updateChunks(); }
+  for (const [s, c] of [[chromS.scene, chromS.camera], [scene, camera], [geneS.scene, geneS.camera], [exonS.scene, exonS.camera], [regionS.scene, regionS.camera], [pieceS.scene, pieceS.camera], [atomS.scene, atomS.camera], [enhS.scene, enhS.camera]]) { await idle(); if (window.__hold) return; await warm(s, c); }
+}
+const breathe = () => new Promise((r) => { const c = new MessageChannel(); c.port1.onmessage = r; c.port2.postMessage(0); }); // lets a waiting frame through between two long steps
+const need = (u) => get(u).then((r) => { if (!r.ok) throw new Error(`${u} ${r.status}`); return r.json(); });
 async function load() {
   const bar = document.getElementById('loadbar');
-  const res = await fetch('genes.json');
-  const total = +res.headers.get('content-length') || 3.7e6;
-  const reader = res.body.getReader(); const parts = []; let got = 0;
-  for (;;) { const { done, value } = await reader.read(); if (done) break; parts.push(value); got += value.length; bar.style.width = Math.min(96, got / total * 100) + '%'; }
-  const blob = new Blob(parts); const text = await blob.text();
-  G = JSON.parse(text);
+  // everything the first view needs is asked for at once
+  const pChr = need('chrom.json'), pFold = foldFor(false).catch((e) => { console.warn('fold unavailable', e); return null; }), pGaps = loadJSON('gaps.json'); pChr.catch(() => {});
+  const res = await get('start.json'); if (!res.ok) throw new Error(`start.json ${res.status}`);
+  const total = 3.03e6, reader = res.body.getReader(), dec = new TextDecoder(); let got = 0, text = ''; // the size unpacked: the length header gives the packed one
+  for (;;) { const { done, value } = await reader.read(); if (done) break; text += dec.decode(value, { stream: true }); got += value.length; bar.style.width = Math.min(96, got / total * 100) + '%'; }
+  text = JSON.parse(text + dec.decode()); await breathe();
+  G = rowsOf(text); text = null;
   lower = G.map((g) => g[0].toLowerCase());
   G.forEach((g) => { chrMaxBp[g[2]] = Math.max(chrMaxBp[g[2]], g[4]); });
   document.getElementById('total').textContent = G.length.toLocaleString();
   G.forEach((g, i) => { if (chrFirst[g[2]] < 0) chrFirst[g[2]] = i; });
-  try { [FOLD, FOLD_META] = await foldFor(false); } catch (e) { console.warn('fold unavailable', e); }
-  CHROMS = await (await fetch('chrom.json')).json();
-  layout(); countChr(); buildFilters(); buildLens(); buildTour(); syncFilters(); drawMinimap();
+  { const F = await pFold; if (F) [FOLD, FOLD_META] = F; } CHROMS = await pChr; await breathe();
+  layout(); countChr(); buildFilters(); buildLens(); buildTour(); syncFilters(); await breathe();
   G.forEach((g) => chrTotal[g[2]]++);
-  setupLevels(); paintWhole(); loadJSON('gaps.json').then((t) => { if (t && t.v === 1) { GAPT = t; if (level === 3) disposeAll(); } });
+  await setupLevels(); paintWhole(); pGaps.then((t) => { if (t && t.v === 1) { GAPT = t; if (level === 3) disposeAll(); } });
   f = clampF(firstS + 30);
   const h = decodeURIComponent((location.hash || '').slice(1)).toLowerCase();
   let hashGene = h ? lower.indexOf(h) : -1; if (h && hashGene < 0) hashGene = G.findIndex((g) => (g[12] && g[12].toLowerCase() === h) || g[1].toLowerCase() === h);
   const hashPlace = h && hashGene < 0 ? parsePlace(h, CHROMS) : null, atPlace = !!hashPlace && (hashPlace.kind === 'place' || hashPlace.kind === 'band');
   if (hashGene >= 0) f = clampF(gPos[hashGene]); else if (atPlace) f = placeAt(hashPlace);
-  for (let i = 0; i < 6; i++) updateChunks();
+  if (hashGene >= 0 || atPlace) { for (let i = 0; i < 6; i++) updateChunks(); drawMinimap(); } // the strand is built when it is first opened
   camSide = sideAt(f); cameraTargets(); camera.position.copy(posTmp); camLook.copy(lookTmp); camera.up.copy(upTmp);
-  bar.style.width = '100%';
+  bar.style.width = '100%'; if (hashGene < 0 && !atPlace) await warm(karyo.scene, karyo.camera, true);
   document.body.classList.add('ready');
   if (hashGene >= 0) { started = true; intro.classList.add('gone'); enterGene(hashGene); setLevelNow(4); }
   else if (atPlace) { started = true; intro.classList.add('gone'); lvChr = hashPlace.c; setLevelNow(3); place = hashPlace; drawPlaceMark(); openPlace(); }
   else { renderGenomeInfo(); setLevelNow(1); }
   if (hashPlace && (hashPlace.kind === 'rs' || hashPlace.kind === 'cg')) findNumber(hashPlace).then((r) => { sug.style.display = 'none'; if (r && r.go) r.go(); });
-  requestAnimationFrame(loop); setTimeout(saver, 1500);
+  requestAnimationFrame(loop); setTimeout(saver, 1500); if (level === 1 && !window.__hold) setTimeout(() => warmNext().catch((e) => console.warn(e)), opener ? 2600 : 600);
 }
 // collapsible panels: a DNA strand on each panel's top border folds it into a small piece at a screen edge
 minimiser(card, foldable(card, { edge: 'right', shown: () => card.classList.contains('open'), label: 'info panel' }), '.x');

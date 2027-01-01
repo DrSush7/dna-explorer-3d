@@ -47,7 +47,7 @@ export class Opener {
     this.labels = []; this.fadeA = []; this.N = V(-1.6, 0.4, -0.6); this.B0 = this.N.clone().add(V(0.35, 0.75, 6.0)); this.B1 = this.N.clone().add(V(0.2, 0.45, 4.7));
     this.build();
     box.style.visibility = 'hidden'; this.R.render(this.scene, this.cam); // compile shaders while the page loads
-    this.tS = -1; this.raf = requestAnimationFrame(() => this.frame());
+    this.tS = -1; this.T0 = this.drift = 0; this.raf = requestAnimationFrame(() => this.frame());
   }
   label(text, at, t0, t1, cls = '') {
     const el = document.createElement('div'); el.className = 'olab ' + cls; el.innerHTML = `<i></i><span>${text}</span>`; this.labHost.appendChild(el);
@@ -164,16 +164,15 @@ export class Opener {
   }
   caption(b, s) { if (this.capB === b) return; this.capB = b; this.cap.querySelector('b').textContent = b; this.cap.querySelector('span').textContent = s; this.cap.classList.remove('in'); void this.cap.offsetWidth; this.cap.classList.add('in'); }
   skip() { this.skipping = true; }
-  // Two quick zooms, ~2 s in all, timed from the moment level 1 is ready underneath (until then the page's loading bar
-  // shows): 0–0.9 s from the cell into its nucleus, 0.9–2 s into a chromosome territory as the chromosomes emerge.
+  // Two quick zooms, ~2 s in all: 0–0.9 s from the cell into its nucleus, 0.9–2 s into a chromosome territory as the chromosomes
+  // emerge. It starts while the data still load (the loading bar shows under it) and waits inside the nucleus until level 1 is ready.
   frame() {
     const now = performance.now(), N = this.N, cam = this.cam;
-    if (this.tS < 0) {
-      if (!this.ready()) { this.raf = requestAnimationFrame(() => this.frame()); return; }
-      this.tS = now; this.box.style.visibility = 'visible';
-    }
-    if (this.skipping && now - this.tS < 1600) this.tS = now - 1600; // skip: straight to the last 0.4 s
-    const t = typeof window.__openerT === 'number' ? window.__openerT : (now - this.tS) / 1000; // wall clock: ≤ 2 s even on a slow device
+    const dt = this.tS < 0 ? 0 : (now - this.tS) / 1000, ok = this.ready(); if (this.tS < 0) this.box.style.visibility = 'visible'; this.tS = now;
+    if (ok) this.T0 += dt; // wall clock: never long, even on a slow device
+    else { this.T0 = Math.min(0.95, this.T0 + Math.min(dt, 0.05)); this.drift += Math.min(dt, 0.05); } // still loading: no jump over a busy moment, and a wait inside the nucleus
+    if (ok && this.skipping && this.T0 < 1.6) this.T0 = 1.6; // skip: straight to the last 0.4 s
+    const t = typeof window.__openerT === 'number' ? window.__openerT : this.T0;
     const k1 = ease(Math.min(1, t / 0.9)), pos = V(0, 4.5, 37).lerp(this.B1, k1), look = V(0, 0, 0).lerp(N, Math.min(1, k1 * 1.4));
     this.caption(t < 0.75 ? 'A human cell' : t < 1.45 ? 'Its nucleus' : 'Its chromosomes', '');
     const fc = 1 - sm(0.4, 0.85, t);
@@ -186,6 +185,7 @@ export class Opener {
       this.R.domElement.style.transform = `scale(${(1 + e * 0.8).toFixed(4)})`; this.box.style.opacity = String(1 - sm(1.35, 2.0, t));
       this.reveal(sm(1.15, 2.0, t));
     }
+    const sw = Math.sin(this.drift * 0.7) * 0.22 * sm(0, 1.5, this.drift) * (1 - sm(1.0, 1.9, t)); pos.x += sw; pos.y += sw * 0.3; // a slow sway while it waits
     cam.position.copy(pos); cam.lookAt(look);
     this.R.render(this.scene, cam);
     if (t >= 2.0) return this.end();

@@ -3,6 +3,7 @@
 // Under it the magnifier with the real letters of this chromosome end, out to the single-stranded 3′ tip, where telomerase can add repeats
 // and a cell division takes some away.
 // Data: telo.json (built by telomere/build_telo.py). Letters: T2T-CHM13. Length and yearly change per end: Jain et al. 2026.
+import { get } from './net.js';
 import * as THREE from 'three';
 import { PieceScene, KIND, glass } from './piece.js';
 import { COMP } from './region.js';
@@ -16,7 +17,7 @@ export const SHELT = [
 export const TELOMERASE = [{ k: 'TERT', g: 'TERT', col: '#c77dff', does: 'the enzyme that writes the repeats' }, { k: 'TERC', g: 'TERC', col: '#7dfcd6', does: 'its RNA, holding the template' }, { k: 'dyskerin', g: 'DKC1', col: '#8fb2d6', does: 'keeps the RNA stable' }];
 
 let dataP = null;
-export function teloData() { if (!dataP) dataP = fetch('telo.json').then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); }).then((D) => { const M = D.ends.filter((e) => e.m); D.avg = { m: M.reduce((a, e) => a + e.m, 0) / M.length, b: M.reduce((a, e) => a + e.b[0], 0) / M.length }; D.rank = M.slice().sort((a, b) => a.m - b.m); return D; }).catch((e) => { dataP = null; throw e; }); return dataP; }
+export function teloData() { if (!dataP) dataP = get('telo.json').then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); }).then((D) => { const M = D.ends.filter((e) => e.m); D.avg = { m: M.reduce((a, e) => a + e.m, 0) / M.length, b: M.reduce((a, e) => a + e.b[0], 0) / M.length }; D.rank = M.slice().sort((a, b) => a.m - b.m); return D; }).catch((e) => { dataP = null; throw e; }); return dataP; }
 export const lengthAt = (D, e, age) => { const own = e.m != null; return (own ? e.m : D.avg.m) - (own ? e.b[0] : D.avg.b) * (age - AGE0); };
 export const LO = 20, HI = 90;
 
