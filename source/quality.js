@@ -1,7 +1,7 @@
 // Keeps the picture moving on a slow graphics chip: the time between frames is watched, and where it stays long the page gives up the least
 // visible things first: the blur behind the panels, then some sharpness. A step is kept only if it makes the frames come faster; if not,
 // something else holds the computer up, the step is taken back and the picture stays as it was. What helped is remembered for a day.
-const KEY = 'gse.quality', STEPS = [{ r: 1.75, lite: false }, { r: 1.75, lite: true }, { r: 1.25, lite: true }, { r: 1, lite: true }], DAY = 864e5, N = 48;
+const KEY = 'gse.quality.2', STEPS = [{ r: 1.75, lite: false }, { r: 1.75, lite: true }, { r: 1.25, lite: true }, { r: 1, lite: true }], DAY = 864e5, N = 48;
 export class Quality {
   constructor(apply) {
     this.apply = apply; this.n = 0; this.T = []; this.bad = 0; this.wait = 0; this.on = true; this.trial = null;
