@@ -23,7 +23,7 @@ const CHR = [['1', 249, 0], ['2', 242, 2], ['3', 198, 2], ['4', 190, 2], ['5', 1
   ['13', 114, 2], ['14', 107, 1], ['15', 102, 1], ['16', 90, 0], ['17', 83, 0], ['18', 80, 2], ['19', 59, 0], ['20', 64, 1], ['21', 47, 1], ['22', 51, 0], ['X', 156, 2], ['Y', 57, 2]];
 
 export class Opener {
-  // ready(): level 1 is ready underneath; reveal(k): 0…1, how far level 1 has emerged; done(): finished
+  // ready(): level 1 is ready underneath ('left': another level is open already, so there is nothing to open up); reveal(k): 0…1, how far level 1 has emerged; done(): finished
   constructor({ ready, reveal, done }) {
     this.ready = ready; this.reveal = reveal; this.done = done;
     this.R = new THREE.WebGLRenderer({ antialias: true }); this.R.setPixelRatio(Math.min(devicePixelRatio, 1.5));
@@ -169,7 +169,7 @@ export class Opener {
   // emerge. It starts while the data still load (the loading bar shows under it) and waits inside the nucleus until level 1 is ready.
   frame() {
     const now = performance.now(), N = this.N, cam = this.cam;
-    const dt = this.tS < 0 ? 0 : (now - this.tS) / 1000, ok = this.ready(); if (this.tS < 0) this.box.style.visibility = 'visible'; this.tS = now;
+    const dt = this.tS < 0 ? 0 : (now - this.tS) / 1000, ok = this.ready(); if (ok === 'left') return this.end(); if (this.tS < 0) this.box.style.visibility = 'visible'; this.tS = now;
     if (ok) this.T0 += dt; // wall clock: never long, even on a slow device
     else { this.T0 = Math.min(0.95, this.T0 + Math.min(dt, 0.05)); this.drift += Math.min(dt, 0.05); } // still loading: no jump over a busy moment, and a wait inside the nucleus
     if (ok && this.skipping && this.T0 < 1.6) this.T0 = 1.6; // skip: straight to the last 0.4 s

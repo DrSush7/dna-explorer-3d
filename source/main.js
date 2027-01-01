@@ -3593,7 +3593,7 @@ function openerReveal(k) {
 function startOpener() {
   if (opener || reduceMotion()) return;
   document.body.classList.add('opening');
-  try { opener = new Opener({ ready: () => document.body.classList.contains('ready') && level === 1, reveal: openerReveal, done: () => { opener = null; document.body.classList.remove('opening'); } }); }
+  try { opener = new Opener({ ready: () => document.body.classList.contains('ready') && (level === 1 || 'left'), reveal: openerReveal, done: () => { opener = null; document.body.classList.remove('opening'); } }); }
   catch (e) { console.warn('opening zoom unavailable', e); opener = null; document.body.classList.remove('opening'); }
 }
 if (!location.hash || location.hash === '#') { startOpener(); const s = karyoSeed(); early = warm(s.scene, s.camera, true); } // the first view's shaders, while the data load
