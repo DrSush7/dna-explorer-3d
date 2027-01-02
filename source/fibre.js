@@ -39,26 +39,29 @@ export class Thread {
 // ── drawing ──
 const CURVE = `attribute vec3 p0, p1, p2, p3; attribute vec4 c1, c2; uniform float uR, uPush, uMin, uPx, uLit, uDim; uniform vec3 uCol;
   varying vec3 vC; varying float vY;
+  // on the side turned away and not near a tip or the waist: other DNA lies in front of it for certain, so it is not drawn. uEye: the camera; uBody: middle line, radius, half height, height of the waist
+  uniform vec3 uEye; uniform vec4 uBody;
+  bool away(vec3 p){ if (uLit > 0.5 || uBody.z - abs(p.y) < 1.3 * uBody.y || abs(p.y - uBody.w) < 1.5 * uBody.y) return false; float a = p.x < 0.0 ? -uBody.x : uBody.x; vec2 e = uEye.xz - vec2(a, 0.0); float l = length(e); return l > abs(uEye.y - p.y) && dot(p.xz - vec2(a, 0.0), e) < -0.3 * uBody.y * l; }
   vec3 at(float u){ return 0.5 * (2.0 * p1 + (p2 - p0) * u + (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * u * u + (3.0 * p1 - p0 - 3.0 * p2 + p3) * u * u * u); }
   vec3 along(float u){ return 0.5 * ((p2 - p0) + 2.0 * (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * u + 3.0 * (3.0 * p1 - p0 - 3.0 * p2 + p3) * u * u); }
   vec3 tone(float u){ vec4 c = mix(c1, c2, u); vec3 k = c.rgb * c.rgb; return mix(k * c.a * uDim, uCol * (0.55 + 0.45 * c.a), uLit); }`;
 const LIGHT = `vec3 lit(vec3 c, vec3 n){ float d = max(dot(n, vec3(0.3637, 0.5819, 0.7274)), 0.0), b = max(dot(n, vec3(-0.7428, -0.3714, 0.5571)), 0.0);
     return c * (0.16 + 0.17 * (n.y * 0.5 + 0.5) + 1.02 * d) + c * vec3(0.10, 0.26, 0.5) * b; }`;
 const CUT = `if (abs(vY - uY) > uH) discard;`;
-const bandMat = (o = {}) => new THREE.ShaderMaterial({ uniforms: { uX: { value: 1 }, uDim: { value: 1 }, uR: { value: 1 }, uPush: { value: 0 }, uMin: { value: 0.5 }, uPx: { value: 1 }, uLit: { value: 0 }, uCol: { value: new THREE.Color() }, uA: { value: 1 }, uGlow: { value: 0 }, uY: { value: 0 }, uH: { value: 1e4 } },
+const bandMat = (o = {}) => new THREE.ShaderMaterial({ uniforms: { uX: { value: 1 }, uDim: { value: 1 }, uEye: { value: new THREE.Vector3() }, uBody: { value: new THREE.Vector4(0, 1, 0, 0) }, uR: { value: 1 }, uPush: { value: 0 }, uMin: { value: 0.5 }, uPx: { value: 1 }, uLit: { value: 0 }, uCol: { value: new THREE.Color() }, uA: { value: 1 }, uGlow: { value: 0 }, uY: { value: 0 }, uH: { value: 1e4 } },
   vertexShader: `${CURVE} varying float vV; varying vec3 vS, vN;
     void main(){ float u = position.x; vec3 p = at(u), t = along(u); vec4 m = modelViewMatrix * vec4(p, 1.0); vec3 T = normalize(normalMatrix * t), e = normalize(-m.xyz), s = cross(T, e); float l = length(s); s = l > 1e-3 ? s / l : vec3(1.0, 0.0, 0.0); vec3 n = cross(s, T);
-      float r = max(uR, uMin * -m.z / uPx); m.xyz += s * position.y * r + e * uPush + T * (position.x - 0.5) * r * 0.5; vV = position.y; vS = s; vN = n; vC = tone(u); vY = p.y; gl_Position = projectionMatrix * m; }`,
+      float r = max(uR, uMin * -m.z / uPx); m.xyz += s * position.y * r + e * uPush + T * (position.x - 0.5) * r * 0.5; vV = position.y; vS = s; vN = n; vC = tone(u); vY = p.y; gl_Position = away(p1) ? vec4(2.0, 2.0, 2.0, 1.0) : projectionMatrix * m; }`,
   fragmentShader: `uniform float uA, uGlow, uX, uY, uH; varying vec3 vC; varying float vV, vY; varying vec3 vS, vN; ${LIGHT}
     void main(){ ${CUT} float k = sqrt(max(0.0, 1.0 - vV * vV)); vec3 n = normalize(vS * vV + vN * k); gl_FragColor = vec4((lit(vC, n) * (0.35 + 0.65 * k) + vC * uGlow) * uX, uA); }`, side: THREE.DoubleSide, toneMapped: false, ...o });
 // a nucleosome for every 200 letters: five to a point of the thread, in a loose zigzag around its middle line; hash keeps them where they are from frame to frame
 const BEAD = `uniform float uBase, uZ, uY, uH; float hash(float n){ return fract(sin(mod(n, 6971.0) * 12.9898) * 43758.5453); }
   vec3 bead(float k, out float h){ float u = k / 5.0, m = (uBase + float(gl_InstanceID)) * 5.0 + k; vec3 t = normalize(along(u)), r = abs(t.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0), n = normalize(cross(t, r)), b = cross(t, n); h = hash(m);
     float w = mod(m * 2.62, 6.28318) + 1.3 * h; return at(u) + (n * cos(w) + b * sin(w)) * uZ * (0.8 + 0.5 * hash(m + 0.5)); }`;
-const beadMat = (o = {}) => new THREE.ShaderMaterial({ uniforms: { uX: { value: 1 }, uDim: { value: 1 }, uR: { value: 1 }, uPush: { value: 0 }, uPx: { value: 1 }, uLit: { value: 0 }, uCol: { value: new THREE.Color() }, uA: { value: 1 }, uGlow: { value: 0 }, uY: { value: 0 }, uH: { value: 1e4 }, uBase: { value: 0 }, uZ: { value: 0 } },
-  vertexShader: `${CURVE} ${BEAD} void main(){ float h; vec3 p = bead(position.x, h); vec4 m = modelViewMatrix * vec4(p, 1.0); m.xyz += normalize(-m.xyz) * uPush; vC = tone(position.x / 5.0) * (0.88 + 0.24 * h); vY = p.y; gl_Position = projectionMatrix * m; if ((c1.a < 0.07 && uLit < 0.5) || abs(vY - uY) > uH) gl_Position = vec4(2.0, 2.0, 2.0, 1.0); gl_PointSize = 2.0 * uR * uPx / -m.z; }`,
+const beadMat = (o = {}) => new THREE.ShaderMaterial({ uniforms: { uX: { value: 1 }, uDim: { value: 1 }, uEye: { value: new THREE.Vector3() }, uBody: { value: new THREE.Vector4(0, 1, 0, 0) }, uR: { value: 1 }, uPush: { value: 0 }, uPx: { value: 1 }, uLit: { value: 0 }, uCol: { value: new THREE.Color() }, uA: { value: 1 }, uGlow: { value: 0 }, uY: { value: 0 }, uH: { value: 1e4 }, uBase: { value: 0 }, uZ: { value: 0 } },
+  vertexShader: `${CURVE} ${BEAD} void main(){ float h; vec3 p = bead(position.x, h); vec4 m = modelViewMatrix * vec4(p, 1.0); m.xyz += normalize(-m.xyz) * uPush; vC = tone(position.x / 5.0) * (0.88 + 0.24 * h); vY = p.y; gl_Position = projectionMatrix * m; if ((c1.a < 0.07 && uLit < 0.5) || abs(vY - uY) > uH || away(p1)) gl_Position = vec4(2.0, 2.0, 2.0, 1.0); gl_PointSize = 2.0 * uR * uPx / -m.z; }`,
   fragmentShader: `uniform float uA, uGlow, uX, uY, uH; varying vec3 vC; varying float vY; ${LIGHT} void main(){ ${CUT} vec2 q = gl_PointCoord * 2.0 - 1.0; q.y = -q.y; float d = dot(q, q); if (d > 1.0) discard; vec3 n = vec3(q, sqrt(1.0 - d)); gl_FragColor = vec4((lit(vC, n) * (0.4 + 0.6 * n.z) + vC * uGlow) * uX, uA); }`, toneMapped: false, ...o });
-const linkMat = (o = {}) => new THREE.ShaderMaterial({ uniforms: beadMat().uniforms, vertexShader: `${CURVE} ${BEAD} void main(){ float h; vec3 p = bead(position.x, h); vec4 m = modelViewMatrix * vec4(p, 1.0); m.xyz += normalize(-m.xyz) * uPush; vC = tone(position.x / 5.0); vY = p.y; gl_Position = projectionMatrix * m; }`,
+const linkMat = (o = {}) => new THREE.ShaderMaterial({ uniforms: beadMat().uniforms, vertexShader: `${CURVE} ${BEAD} void main(){ float h; vec3 p = bead(position.x, h); vec4 m = modelViewMatrix * vec4(p, 1.0); m.xyz += normalize(-m.xyz) * uPush; vC = tone(position.x / 5.0); vY = p.y; gl_Position = away(p1) || c1.a < 0.07 ? vec4(2.0, 2.0, 2.0, 1.0) : projectionMatrix * m; }`,
   fragmentShader: `uniform float uA, uY, uH; varying vec3 vC; varying float vY; void main(){ ${CUT} gl_FragColor = vec4(vC * 0.8, uA); }`, toneMapped: false, ...o });
 // the shape of one piece of thread: k steps along it, two sides
 const band = (k) => { const p = [], x = []; for (let i = 0; i <= k; i++) { p.push(i / k, -1, 0, i / k, 1, 0); if (i) { const a = i * 2 - 2; x.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); } } return [p, x]; };
@@ -141,12 +144,12 @@ export class FibreView {
     for (const [k, s] of this.lit) if (!want.has(k)) s.want = 0;
   }
   // i0, i1: the points in view; beads: 0 = thread, 1 = nucleosomes; px: pixels per unit at distance 1
-  frame(dt, { bp0, bp1, dim = 0, scaf = true, y = 0, h = 1e4, beads = 0, px, wide }) { // wide: how many pixels wide the thread would be
+  frame(dt, { bp0, bp1, dim = 0, scaf = true, eye, body, y = 0, h = 1e4, beads = 0, px, wide }) { // wide: how many pixels wide the thread would be
     const near = wide > 3.4, shape = wide > 9 ? 'near' : 'mid';
     const Q = 500, r = this.r, M = this.M, zig = this.a * 0.27, rb = this.a * 0.25; // a ball of 11 nm where a is 22.8 nm
     M.scaf.uniforms.uR.value = this.R * 0.042;
     this.dim = (this.dim || 0) + (dim - (this.dim || 0)) * Math.min(1, dt * 6);
-    for (const k in M) { const u = M[k].uniforms; u.uDim.value = 1 - 0.55 * this.dim; u.uPx.value = px; u.uY.value = y; u.uH.value = h; }
+    for (const k in M) { const u = M[k].uniforms; u.uDim.value = 1 - 0.55 * this.dim; u.uEye.value.copy(eye); u.uBody.value.set(...body); u.uPx.value = px; u.uY.value = y; u.uH.value = h; }
     for (const k of ['far', 'near', 'bead', 'link']) M[k].uniforms.uH.value = h + 0.4; // the thread goes on behind the edge of the opening
     const thin = 1 - 0.92 * Math.max(0, beads * 2 - 1), ball = Math.min(1, beads * 1.8), hr = near ? r * 1.25 : this.rFar * 0.9; M.far.uniforms.uR.value = this.rFar; M.near.uniforms.uR.value = r * thin; M.lit.uniforms.uR.value = M.litX.uniforms.uR.value = hr * thin; M.lit.uniforms.uPush.value = M.litX.uniforms.uPush.value = hr * 0.5; M.lit.uniforms.uMin.value = M.litX.uniforms.uMin.value = 1.1;
     for (const k of ['bead', 'link', 'litB', 'litBX']) { const u = M[k].uniforms; u.uZ.value = zig; u.uR.value = rb * ball * (k[0] === 'l' && k !== 'link' ? 1.18 : 1); u.uPush.value = k[0] === 'l' && k !== 'link' ? rb * 0.5 : 0; }
