@@ -6,6 +6,7 @@ import { rowsOf } from './genelist.js';
 import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 import { RegionScene, REGION_TITLE, partPieces, toOffset, toGenomic, analyse, methColor, METH_CSS, bendModel, BEND_MIN } from './region.js';
 import { composeCard } from './content.js';
+import { shapeOf } from './chromshape.js';
 import { CellScene } from './cellscene.js';
 import { Opener } from './intro.js';
 import { foldable, minimiser } from './strandfold.js';
@@ -2106,7 +2107,7 @@ function updateCrumbs() {
   { const w = document.getElementById('gwin'), on = level === 4 && geneS && geneS.zoomed; w.hidden = !on; if (on) w.textContent = geneS.where || ''; }
   document.getElementById('backbtn').style.visibility = level > 1 ? 'visible' : 'hidden';
   const hint = document.getElementById('lvhint');
-  hint.textContent = ['', 'Hover a chromosome to bring it forward · click to zoom in', 'Drag to turn it · scroll to zoom in · click to look inside, click again to enter the DNA · “DNA inside” shows all of its DNA, packed', 'Drag to turn the strand · scroll to travel along it, and on to the next chromosome · Ctrl+scroll or +/− to zoom · click a gene to open it',
+  hint.textContent = ['', 'Hover a chromosome to bring it forward · click to zoom in', 'Point at a gene to see what it is · click it to enter the DNA · drag to turn · scroll to zoom', 'Drag to turn the strand · scroll to travel along it, and on to the next chromosome · Ctrl+scroll or +/− to zoom · click a gene to open it',
     'Scroll to zoom into a stretch of the gene · drag to turn it · click a part to open it · 0 or ⟲ resets the view', lvPart === 'cds' ? 'Click an exon or intron to see its DNA in 3D · drag to turn · scroll to move along · press S to splice' : 'Scroll to slide the magnifier along the sequence · click the track to jump there · click a letter to see its atoms',
     'Scroll to read on, and past an end to the next piece · drag along the overview to travel fast · click a letter to see its atoms', '', 'Scroll or ← → to go on, base by base · drag to turn it · click a methyl group, an amino acid or another pair', 'Scroll to zoom · Shift+scroll or ← → to move along · click an enhancer or a gene · drag to turn'][level];
 }
@@ -2175,6 +2176,10 @@ function geneNear(c, bp) {
   if (lo + 1 < a + n && Math.abs(G[lo + 1][3] - bp) < Math.abs(bp - G[lo][4])) return lo + 1;
   return lo;
 }
+const shardNow = new Map(); // gene texts of a chromosome once they are here: hovering can't wait for them
+// what a gene does, as its own card says it; nothing for one without a known job
+function hoverText(g, d) { if (!d) return ''; if (d.cur && d.cur.sum) return d.cur.sum; if (d.s) return d.s; try { return composeCard(g, d).summary || ''; } catch (e) { return ''; } }
+const firstWords = (t, n = 190) => { if (t.length <= n) return t; const k = t.slice(0, n).lastIndexOf('. '); return k > 60 ? t.slice(0, k + 1) : t.slice(0, t.lastIndexOf(' ', n)).replace(/[,;:]$/, '') + ' …'; };
 function chromHoverHTML(bp, giIn, free) {
   const c = lvChr, ch = CHROMS[c]; let gi = giIn != null && giIn >= 0 ? giIn : -1;
   if (gi < 0 && free) for (let i = chrFirst[c], e = i + chrTotal[c]; i < e && G[i][3] <= bp + 500; i++) if (G[i][4] >= bp - 500) { gi = i; break; } // pointed at inside the chromosome: a gene whose type is hidden, or none
@@ -2185,7 +2190,11 @@ function chromHoverHTML(bp, giIn, free) {
   const band = ch.bands.length ? bandAt(ch.bands, bp) : null;
   let inBand = 0; if (band) { const lo = chrFirst[c], hi = lo + chrTotal[c]; for (let i = lo; i < hi; i++) { if (G[i][3] > band[1]) break; if (G[i][4] >= band[0]) inBand++; } }
   const bandLine = band ? `<div class="bandln"><span class="st-${band[3]}">${esc(ch.n + band[2])}</span> ${esc(STAIN_INFO[band[3]] || '')}${inBand ? ` · ${inBand} gene${inBand > 1 ? 's' : ''} in this band` : ''}</div>` : '';
-  return `<div class="vcard"><b${g[0].length > 12 ? ' class="long"' : ''} style="color:${grp.color}">${esc(g[0])}</b><em>${esc(bandName(ch, bp))} · ${(g[3] / 1e6).toFixed(2)} Mb</em><small>${esc((g[8] || '').slice(0, 70))}</small>${ovLine(gi)}${clk}${bandLine}<div class="nbs hintln">${chromS && chromS.seeThrough ? 'click to enter the DNA here' : 'click to look inside here'}</div></div>`;
+  const inIt = giIn != null && giIn >= 0 || free; let does = '';
+  if (inIt) { const S = shardNow.get(c); if (S === undefined) { shardNow.set(c, null); loadShard(c).then((a) => { shardNow.set(c, a); if (chromS) chromS._hk = null; }, () => shardNow.delete(c)); } else if (S) does = firstWords(hoverText(g, S[gi - chrFirst[c]])); }
+  const also = []; if (inIt) for (let i = chrFirst[c], e = i + chrTotal[c]; i < e && G[i][3] <= bp + 500; i++) if (i !== gi && G[i][4] >= bp - 500) also.push(G[i][0]); // other genes over the same place
+  return `<div class="vcard gene"><b${g[0].length > 12 ? ' class="long"' : ''} style="color:${grp.color}">${esc(g[0])}</b><em>${esc(bandName(ch, (g[3] + g[4]) / 2))} · ${(g[3] / 1e6).toFixed(2)}–${(g[4] / 1e6).toFixed(2)} Mb</em>${g[8] ? `<small>${esc(g[8].slice(0, 90))}</small>` : ''}
+    <div class="vty"><i style="background:${grp.color}"></i><span>${esc((BIOTYPE_LABEL[g[7]] || grp.label).replace(/^./, (x) => (/^microRNA/.test(BIOTYPE_LABEL[g[7]] || '') ? x : x.toUpperCase())))} · <span class="nw">${fmtLen(g[4] - g[3])} · ${g[5] > 0 ? '+' : '−'} strand</span></span></div>${ovLine(gi)}${does ? `<p class="vdo">${esc(does)}</p>` : ''}${clk}${also.length ? `<div class="bandln">Same place: ${esc(also.slice(0, 3).join(', '))}${also.length > 3 ? ` and ${also.length - 3} more` : ''}</div>` : ''}${inIt ? '' : bandLine}<div class="nbs hintln">${chromS && chromS.seeThrough ? 'click to enter the DNA here' : 'click to look inside here'}</div></div>`;
 }
 // card for a whole cytoband (hovering its label at level 2)
 function chromBandHTML(b) {
@@ -2216,7 +2225,9 @@ function renderChromInfo(c) {
       ${isMT ? '' : `<div><dt>Short arm (p)</dt><dd>${(cenMid / 1e6).toFixed(1)} Mb</dd></div>
       <div><dt>Long arm (q)</dt><dd>${((ch.len - cenMid) / 1e6).toFixed(1)} Mb</dd></div>
       <div><dt>Centromere</dt><dd>${(ch.cen[0] / 1e6).toFixed(1)}–${(ch.cen[1] / 1e6).toFixed(1)} Mb</dd></div>
-      <div><dt>G-bands</dt><dd>${ch.bands.length}</dd></div>`}
+      <div><dt>G-bands</dt><dd>${ch.bands.length}</dd></div>
+      <div><dt>In a dividing cell</dt><dd>${shapeOf(ch).long.toFixed(1)} µm long</dd></div>
+      <div><dt>Stretched out</dt><dd>${(ch.len * 0.34e-7).toFixed(1)} cm of DNA</dd></div>`}
     </dl>
     ${isMT ? '' : '<section class="sec endsec"></section>'}
     <section class="sec"><h3>Gene density along the chromosome</h3><canvas class="dens" width="680" height="90"></canvas><div class="dens-lab"><span>${isMT ? '0' : 'p-ter'}</span><span class="dl-clk">● genes with epigenetic-clock CpGs</span><span>${isMT ? '16.6 kb' : 'q-ter'}</span></div></section>
@@ -3596,7 +3607,7 @@ function stepLevel(n, dt, now) {
     if (n === 1) karyo.update(dt, chrTotal);
     else if (n === 2) chromS.update(dt, chromHoverHTML, side);
     else { ageBar.step(dt); S.update(dt, false); }
-    xoL += ((left ? 152 : 0) - xoL) * (1 - Math.pow(0.002, dt)); const xo = (side ? 200 : 0) - xoL, yo = n === 1 ? -26 : n === 2 ? -18 : -10;
+    xoL += ((left ? 152 : 0) - xoL) * (1 - Math.pow(0.002, dt)); const xo = (side ? 200 : 0) - xoL, yo = n === 1 ? -26 : n === 2 ? (chromS.isMT ? -18 : 8) : -10;
     S.camera.setViewOffset(innerWidth, innerHeight, xo, yo, innerWidth, innerHeight);
     el.style.cursor = n === 2 ? (drag ? 'grabbing' : chromS.hoverBp >= 0 ? 'pointer' : 'grab') : S.hover >= 0 || S.hoverI >= 0 || S.hoverAge >= 0 || S.hoverB != null ? 'pointer' : 'default';
     if (n === 4 && cell && open) { cellDt += dt; if (++cellN % 2 === 0 || window.__hold) { cell.render(cellDt); cellDt = 0; } } // the small picture of the cell moves slowly: every other frame is enough

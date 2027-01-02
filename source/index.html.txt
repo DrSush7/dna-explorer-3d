@@ -375,6 +375,7 @@ body:not([data-level="3"]) #minimap{transform:translateY(20px)}
 body[data-level="2"] #lvhint{bottom:62px}body.capon[data-level="2"] #lvhint{opacity:0;transition-duration:.15s}.cgene.at span{padding:0 5px;border-radius:6px;background:rgba(3,14,32,.62)}.zctl:has([data-v="dna"].on) [data-z="cut"]{display:none!important}
 .cgene.at i{flex:none;background:linear-gradient(90deg,#fff,rgba(220,235,255,.35))}
 .zctl .zlev{order:9;font:500 11px var(--mono);color:var(--dim);margin-left:4px}
+.zctl .sbar{order:10;padding:4px 9px 5px;border-radius:10px;background:rgba(3,14,32,.62);display:flex;flex-direction:column;align-items:center;gap:3px;margin-left:6px;font:500 11px var(--mono);color:var(--dim)}.zctl .sbar i{display:block;height:5px;box-sizing:border-box;border:1.5px solid rgba(220,235,255,.75);border-top:0}.zctl .sbar b{font-weight:500}@media(max-width:620px){.zctl .sbar{display:none!important}}
 .zctl button[data-z="cut"]{font-size:14px;opacity:.55}
 .zctl button[data-z="cut"].on{opacity:1;border-color:rgba(255,179,71,.5);color:#ffcf7a}
 .cutlab{position:absolute;left:0;top:0;display:flex;align-items:center;gap:7px;pointer-events:none;white-space:nowrap;font:600 12px var(--body);color:#fff;text-shadow:0 0 10px #03142a,0 0 3px #03142a}
@@ -468,7 +469,7 @@ body:not(:has(#agebar.on)) .gt-win{max-width:calc(100vw - 1310px)}@media (max-wi
 .chover{position:absolute;left:0;top:0;display:none;pointer-events:none;z-index:6}
 .chover>i{position:absolute;left:-6px;top:50%;width:28px;height:1px;background:#fff;box-shadow:0 0 8px #fff}
 .chover>div{padding:9px 12px;border-radius:12px;background:rgba(3,20,42,.97);border:1px solid var(--line);min-width:180px;max-width:280px;box-shadow:0 10px 30px rgba(0,0,0,.35)}
-.chover>.vcard{width:184px;min-width:0;max-width:184px;padding:11px 12px}
+.chover>.vcard{width:184px;min-width:0;max-width:184px;padding:11px 12px}.chover>.vcard.gene{width:236px;max-width:236px}.vcard .vty{display:flex;align-items:center;gap:6px;margin-top:7px;font:600 11px var(--body);color:var(--ink)}.vcard .nw{white-space:nowrap}.vcard .vty i{width:8px;height:8px;border-radius:50%;flex:none}.vcard p.vdo{margin:7px 0 0;font:400 11.5px/1.45 var(--body);color:#b9c9de}
 .vcard b{font-size:16px;line-height:1.15;word-break:break-word}
 .vcard em{margin-top:4px}
 .vcard small{margin-top:6px;line-height:1.4}

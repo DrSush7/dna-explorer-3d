@@ -1,0 +1,7 @@
+// the table of shapes for fibre.c: per chromosome its letters and height, then NT + 1 rows of x, r (scene units) and the share of the letters above. usage: node shapes.mjs chrom.json > shapes.txt
+import fs from 'fs'; import { shapeOf, R0, UM, DNA_R, WIDE } from '../src/chromshape.js';
+const C = JSON.parse(fs.readFileSync(process.argv[2])), o = []; for (let c = 0; c < 24; c++) { const S = shapeOf(C[c]), R = R0; o.push(`${C[c].len} ${(S.h * R).toFixed(6)} ${(S.V * R ** 3).toFixed(6)} ${S.NT}`); for (let i = 0; i <= S.NT; i++) o.push(`${(S.tx[i] * R).toFixed(6)} ${(S.tr[i] * R * DNA_R).toFixed(6)} ${S.cum[i].toFixed(8)}`); }
+console.log(o.join('\n'));
+if (process.argv[3]) { let lin = 0, sum = 0, mb = 0; for (let c = 0; c < 24; c++) { const S = shapeOf(C[c]), b = S.body * (WIDE / 2) ** 3, m = C[c].len / 1e6, w = (S.x(S.vc > 0.5 ? S.vc / 2 : (1 + S.vc) / 2) + 1) * WIDE; if (c < 5 || (c > 17 && c < 22)) lin += 2 * m / S.long / 9; const n = c > 21 ? 1 : 2; sum += 2 * n * b; mb += 2 * n * m;
+  console.error(C[c].n.padEnd(3), 'long', S.long.toFixed(2), 'µm; pair wide', w.toFixed(2), '; Mb/µm of the pair', (2 * m / S.long).toFixed(1), '; density', (m / b).toFixed(1), '; centromere at', S.vc.toFixed(3), 'of the height,', ((C[c].cen[0] + C[c].cen[1]) / 2 / C[c].len).toFixed(3), 'of the letters; H', (S.h * R0).toFixed(2)); }
+  console.error('measured / here: Mb per µm, mean of 1–5 and 19–22: 66 ± 5.7 /', lin.toFixed(1), '; chromatid width 0.68 ± 0.04 /', WIDE, '; all 46 chromosomes, µm³: 140 ± 4.8 /', sum.toFixed(1)); }
