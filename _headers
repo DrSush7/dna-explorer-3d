@@ -12,6 +12,8 @@
   Cache-Control: public, max-age=604800, stale-while-revalidate=31536000
 /dna/*
   Cache-Control: public, max-age=604800, stale-while-revalidate=31536000
+/fib/*
+  Cache-Control: public, max-age=604800, stale-while-revalidate=31536000
 /intr/*
   Cache-Control: public, max-age=604800, stale-while-revalidate=31536000
 /meth/*

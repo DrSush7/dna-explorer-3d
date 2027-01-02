@@ -2106,7 +2106,7 @@ function updateCrumbs() {
   { const w = document.getElementById('gwin'), on = level === 4 && geneS && geneS.zoomed; w.hidden = !on; if (on) w.textContent = geneS.where || ''; }
   document.getElementById('backbtn').style.visibility = level > 1 ? 'visible' : 'hidden';
   const hint = document.getElementById('lvhint');
-  hint.textContent = ['', 'Hover a chromosome to bring it forward · click to zoom in', 'Drag to turn it · scroll to zoom in · click to look inside, click again to enter the DNA · “Genes inside” shows every gene on its loop', 'Drag to turn the strand · scroll to travel along it, and on to the next chromosome · Ctrl+scroll or +/− to zoom · click a gene to open it',
+  hint.textContent = ['', 'Hover a chromosome to bring it forward · click to zoom in', 'Drag to turn it · scroll to zoom in · click to look inside, click again to enter the DNA · “DNA inside” shows all of its DNA, packed', 'Drag to turn the strand · scroll to travel along it, and on to the next chromosome · Ctrl+scroll or +/− to zoom · click a gene to open it',
     'Scroll to zoom into a stretch of the gene · drag to turn it · click a part to open it · 0 or ⟲ resets the view', lvPart === 'cds' ? 'Click an exon or intron to see its DNA in 3D · drag to turn · scroll to move along · press S to splice' : 'Scroll to slide the magnifier along the sequence · click the track to jump there · click a letter to see its atoms',
     'Scroll to read on, and past an end to the next piece · drag along the overview to travel fast · click a letter to see its atoms', '', 'Scroll or ← → to go on, base by base · drag to turn it · click a methyl group, an amino acid or another pair', 'Scroll to zoom · Shift+scroll or ← → to move along · click an enhancer or a gene · drag to turn'][level];
 }
@@ -2175,8 +2175,11 @@ function geneNear(c, bp) {
   if (lo + 1 < a + n && Math.abs(G[lo + 1][3] - bp) < Math.abs(bp - G[lo][4])) return lo + 1;
   return lo;
 }
-function chromHoverHTML(bp, giIn) {
-  const c = lvChr, ch = CHROMS[c], gi = giIn != null && giIn >= 0 ? giIn : geneNear(c, bp); if (gi < 0) return '';
+function chromHoverHTML(bp, giIn, free) {
+  const c = lvChr, ch = CHROMS[c]; let gi = giIn != null && giIn >= 0 ? giIn : -1;
+  if (gi < 0 && free) for (let i = chrFirst[c], e = i + chrTotal[c]; i < e && G[i][3] <= bp + 500; i++) if (G[i][4] >= bp - 500) { gi = i; break; } // pointed at inside the chromosome: a gene whose type is hidden, or none
+  if (gi < 0 && free) { const n = geneNear(c, bp), d = n < 0 ? 0 : Math.max(G[n][3] - bp, bp - G[n][4]), b = ch.bands.length ? bandAt(ch.bands, bp) : null; return `<div class="vcard"><b class="long">DNA without a gene</b><em>${esc(bandName(ch, bp))} · ${(bp / 1e6).toFixed(2)} Mb</em>${n >= 0 ? `<small>nearest gene: ${esc(G[n][0])}, ${fmtLen(d)} away</small>` : ''}${b ? `<div class="bandln"><span class="st-${b[3]}">${esc(ch.n + b[2])}</span> ${esc(STAIN_INFO[b[3]] || '')}</div>` : ''}<div class="nbs hintln">click to enter the DNA near here</div></div>`; }
+  if (gi < 0) gi = geneNear(c, bp); if (gi < 0) return '';
   const g = G[gi], grp = GROUPS[g[6]];
   const clk = g[11] ? `<div class="clk">◉ ${g[11].length} epigenetic-clock CpG${g[11].length > 1 ? 's' : ''}</div>` : '';
   const band = ch.bands.length ? bandAt(ch.bands, bp) : null;
@@ -2239,7 +2242,7 @@ function renderChromInfo(c) {
 function levelClick(x, y) {
   if (level === 1) karyo.click(x, y);
   // level 2: a click on the chromosome first opens the see-through (cut-away) view at that spot; a click there enters the DNA
-  else if (level === 2) { const bp = chromS.bpAt(x, y), pg = chromS.pickGene(x, y); if (pg >= 0) goStrand(pg); else if (bp >= 0) { if (!chromS.seeThrough) chromS.zoomInAt(bp); else { const gi = geneNear(lvChr, bp); if (gi >= 0) goStrand(gi); } } else if (lvChr === MT) goStrand(chrFirst[MT]); }
+  else if (level === 2) { const pg = chromS.pickGene(x, y), bp = chromS.pickedBp >= 0 ? chromS.pickedBp : chromS.bpAt(x, y); if (pg >= 0) goStrand(pg); else if (bp >= 0) { if (!chromS.seeThrough) chromS.zoomInAt(bp); else { const gi = geneNear(lvChr, bp); if (gi >= 0) goStrand(gi); } } else if (lvChr === MT) goStrand(chrFirst[MT]); }
   else if (level === 4) geneS.click(x, y);
   else if (level >= 5) activeScene().click(x, y);
 }

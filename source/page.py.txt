@@ -16,7 +16,8 @@ sub(re.search(r'<meta name="claude:search"[^>]*>',t)[0],f'<meta name="descriptio
 # the compact gene list and the fonts; a short version of every data file or folder, so that browsers may keep them for good (src/net.js)
 import json,subprocess; subprocess.run([sys.executable,W+'pack/start.py',O],check=True); shutil.copytree(W+'fonts',O+'fonts',dirs_exist_ok=True)
 for f in ('start.py','start_check.mjs','bend_test.py'): put(W+'pack/'+f,'source/'+f+'.txt')
-DIRS='ab am cards cstate dna intr meth mref mut seq struct'.split(); FILES='start.json chrom.json fold.json fold_whole.json gaps.json telo.json stem.json bend.json'.split(); ver={}
+for f in ('fibre.c','fibre_even.py','chroms.txt'): put(W+'pack/'+f,'source/fibre/'+f+('' if f.endswith('.txt') else '.txt'))
+DIRS='ab am cards cstate dna fib intr meth mref mut seq struct'.split(); FILES='start.json chrom.json fold.json fold_whole.json gaps.json telo.json stem.json bend.json'.split(); ver={}
 for d in DIRS:
     h=hashlib.sha256()
     for f in sorted(os.listdir(O+d)): h.update((f+sha(O+d+'/'+f)).encode())

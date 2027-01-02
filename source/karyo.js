@@ -1,7 +1,7 @@
 // Level 1 (karyotype) and level 2 (single chromosome) scenes.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { LoopPath, tubes } from './loops.js';
+import { loadFibre, FibreView, FILL } from './fibre.js';
 
 const STAIN = {
   gneg: '#bcd6f2', gpos25: '#8fb4e2', gpos50: '#6592cf', gpos75: '#406db3', gpos100: '#244a8a',
@@ -340,7 +340,7 @@ export class ChromScene {
     this.ctl.innerHTML = '<button data-z="in" title="Zoom in">+</button><button data-z="out" title="Zoom out">−</button><button data-z="reset" title="Reset view">⟲</button><span class="zlev"></span>';
     this.ctl.querySelectorAll('button').forEach((b) => b.onclick = () => { const z = b.dataset.z; if (z === 'reset') this.reset(); else this.zoomBy(z === 'in' ? -420 : 420, null, null); });
     layer.appendChild(this.ctl); this.zlev = this.ctl.querySelector('.zlev');
-    // ── cut-away: past ~4× a window opens in the chromatid wall, showing loops on a coiled scaffold ──
+    // ── cut-away: past ~4× a window opens in the chromatid wall, showing the DNA packed inside ──
     this.cutOn = true; this.cutA = 0;
     this.cut = new THREE.Group(); this.group.add(this.cut); this.cut.visible = false;
     this.shellPlanes = [new THREE.Plane(), new THREE.Plane(), new THREE.Plane()];
@@ -351,15 +351,15 @@ export class ChromScene {
     cbtn.onclick = () => { this.cutOn = !this.cutOn; cbtn.classList.toggle('on', this.cutOn); }; this.cbtn = cbtn;
     this.ctl.insertBefore(cbtn, this.zlev);
     const lab = (t) => { const el = document.createElement('div'); el.className = 'cutlab'; el.innerHTML = `<i></i><span>${t}</span>`; el.style.display = 'none'; layer.appendChild(el); return el; };
-    this.cutLabs = { scaf: lab('Protein scaffold — condensin'), loop: lab('Chromatin loops'), nuc: lab('Nucleosomes — DNA wound on histones') };
+    this.cutLabs = { scaf: lab('Protein scaffold — condensin, deep inside'), loop: lab('Chromatin loops'), nuc: lab('Nucleosomes — DNA wound on histones') };
     this.cutCap = document.createElement('div'); this.cutCap.className = 'cutcap'; this.cutCap.style.display = 'none'; layer.appendChild(this.cutCap);
     // the caption can be closed; that choice is remembered, and the i button brings it back
     try { this.capHidden = localStorage.getItem('gse.loopNoteHidden') === '1'; } catch (e) { this.capHidden = false; }
     const ibtn = document.createElement('button'); ibtn.dataset.z = 'info'; ibtn.title = 'About the cut-away'; ibtn.textContent = 'i'; ibtn.style.display = 'none';
     ibtn.onclick = () => this.setCapHidden(false);
     this.ctl.insertBefore(ibtn, this.zlev); this.infoBtn = ibtn;
-    this.seg = document.createElement('div'); this.seg.className = 'segctl'; this.seg.setAttribute('role', 'group'); this.seg.setAttribute('aria-label', 'What to show of the chromosome'); this.seg.innerHTML = '<button type="button" data-v="skin" class="on" aria-pressed="true">Surface</button><button type="button" data-v="dna" aria-pressed="false">Genes inside</button>'; this.segb = [...this.seg.children]; this.segb.forEach((b) => (b.onclick = () => this.setInside(b.dataset.v === 'dna'))); this.ctl.append(this.seg);
-    this.inside = false; this.dnaA = 0; this.loopsFor = -1; this.genes = [];
+    this.seg = document.createElement('div'); this.seg.className = 'segctl'; this.seg.setAttribute('role', 'group'); this.seg.setAttribute('aria-label', 'What to show of the chromosome'); this.seg.innerHTML = '<button type="button" data-v="skin" class="on" aria-pressed="true">Surface</button><button type="button" data-v="dna" aria-pressed="false">DNA inside</button>'; this.segb = [...this.seg.children]; this.segb.forEach((b) => (b.onclick = () => this.setInside(b.dataset.v === 'dna'))); this.ctl.append(this.seg);
+    this.inside = false; this.dnaA = 0; this.fib = null; this.thr = null; this.genes = []; this.shown = []; this.pickedBp = -1;
   }
   setCapHidden(v) { this.capHidden = v; try { localStorage.setItem('gse.loopNoteHidden', v ? '1' : '0'); } catch (e) { /* not remembered */ } }
   // clipping planes that clip nothing (shell: an empty slab; interior hidden anyway)
@@ -367,50 +367,49 @@ export class ChromScene {
     this.shellPlanes[1].set(new THREE.Vector3(0, 1, 0), 1e4); this.shellPlanes[2].set(new THREE.Vector3(0, -1, 0), 1e4);
     this.shellPlanes[0].set(new THREE.Vector3(0, 0, 1), 1e4);
   }
-  // the DNA of both chromatids, each one thread from end to end (loops.js), its genes in their colours, and the scaffold; built once per chromosome
+  // the threads of this chromosome, asked for as soon as it is opened
+  askThread() {
+    const c = this.c; if (this.isMT || (this.thr && this.thr.c === c)) return; this.fibErr = false;
+    loadFibre(c, this.chroms[c].len).then((T) => { if (this.c === c) this.thr = { c, T }; }, (e) => { console.warn(e); if (this.c === c) this.fibErr = true; });
+  }
+  // the DNA of both chromatids (fibre.js), built once per chromosome when its threads are here, and the scaffold: it lies deep inside and only shines through
   buildLoops() {
-    if (this.isMT || this.loopsFor === this.c) return; this.dropLoops(); this.loopsFor = this.c; const ch = this.chroms[this.c], { H, R } = this, len = ch.len, small = innerWidth < 900, step = small ? 9000 : 6000;
-    this.paths = [-1, 1].map((side) => new LoopPath({ c: this.c, len, H, side, axis: (t) => chromatidAt(ch, H, R, side, 1.0, t) }));
-    const glow = (o, k) => { const m = new THREE.MeshStandardMaterial({ ...o, clippingPlanes: this.slabPlanes }); m.onBeforeCompile = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n totalEmissiveRadiance += vColor.rgb * ${k};`); }; m.customProgramCacheKey = () => 'glow' + k; return m; };
-    this.loopMats = { dna: glow({ vertexColors: true, roughness: 0.6, metalness: 0.05 }, '0.07'), gene: glow({ vertexColors: true, roughness: 0.4, metalness: 0.05 }, '0.2'),
-      scaf: new THREE.MeshStandardMaterial({ color: '#d98f35', emissive: '#ff8a1f', emissiveIntensity: 0.3, roughness: 0.35, clippingPlanes: this.slabPlanes }), knob: new THREE.MeshStandardMaterial({ color: '#f0c07a', emissive: '#ffb347', emissiveIntensity: 0.22, roughness: 0.4, clippingPlanes: this.slabPlanes }) };
-    this.beadMat = new THREE.MeshStandardMaterial({ color: '#f1c2ff', emissive: '#9b45cf', emissiveIntensity: 0.4, roughness: 0.45, transparent: true, opacity: 0, clippingPlanes: this.slabPlanes });
-    const fat = this.fat = Math.pow(this.paths[0].amp / 0.12, 0.8); // a small chromosome is drawn as long as a large one: fewer loops, thicker lines
-    const cols = {}; for (const k in stainCol) { const c = stainCol[k].clone().lerp(new THREE.Color('#dcebff'), 0.2).multiplyScalar(0.5); cols[k] = [c.r * 255, c.g * 255, c.b * 255]; } let bi = 0; const B = ch.bands, stain = (bp) => { if (!B.length) return cols.gneg; if (bp < B[bi][0]) bi = 0; while (bi < B.length - 1 && bp >= B[bi][1]) bi++; return cols[B[bi][3]] || cols.gneg; };
-    for (const P of this.paths) {
-      this.cut.add(this.tubeMesh(P, [[0, len, R * (small ? 0.017 : 0.014) * fat, stain]], step, small ? 3 : 4, this.loopMats.dna));
-      const sp = [], kn = []; for (let bp = len * 0.004; bp < len * 0.996; bp += len / H * 0.045) { const o = P.scaffold(bp, []); sp.push(new THREE.Vector3(o[0], o[1], o[2])); }
-      this.cut.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(sp), sp.length * 2, R * 0.042, 7), this.loopMats.scaf)); for (let i = 0; i < sp.length; i += 3) kn.push(sp[i]);
-      const im = new THREE.InstancedMesh(new THREE.SphereGeometry(R * 0.078, 9, 7), this.loopMats.knob, kn.length), m4 = new THREE.Matrix4(); kn.forEach((q, i) => { m4.makeTranslation(q.x, q.y, q.z); im.setMatrixAt(i, m4); }); this.cut.add(im);
-    }
-    this.buildGenes(step, small ? 4 : 5);
+    if (this.isMT || this.fib) return; if (!this.thr || this.thr.c !== this.c) return; const ch = this.chroms[this.c], { H, R } = this, small = innerWidth < 900;
+    // the stain of each band, greyer: colour is for what has a name
+    const cols = {}; for (const k in stainCol) { const c = stainCol[k].clone(), g = new THREE.Color().setScalar(0.3 * c.r + 0.59 * c.g + 0.11 * c.b); c.lerp(g, 0.45).multiplyScalar(0.33).addScalar(0.03); cols[k] = [c.r, c.g, c.b].map((v) => Math.sqrt(v) * 255); } let bi = 0; const B = ch.bands, stain = (bp) => { if (!B.length) return cols.gneg; if (bp < B[bi][0]) bi = 0; while (bi < B.length - 1 && bp >= B[bi][1]) bi++; return cols[B[bi][3]] || cols.gneg; };
+    const F = this.fib = new FibreView({ threads: this.thr.T, H, stain, axis: (k, t) => chromatidAt(ch, H, R, k ? 1 : -1, 1.0, t) }); this.cut.add(F.group);
+    const scaf = this.scafMat = new THREE.MeshBasicMaterial({ color: new THREE.Color('#ffa63d').multiplyScalar(0.13), transparent: true, depthFunc: THREE.GreaterDepth, depthWrite: false, clippingPlanes: this.slabPlanes, blending: THREE.CustomBlending, blendEquation: THREE.MaxEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor });
+    for (const T of F.T) { const sp = T.S.map((q) => new THREE.Vector3(...q)), G = [new THREE.TubeGeometry(new THREE.CatmullRomCurve3(sp), sp.length * 2, R * 0.042, small ? 5 : 7)], m = new THREE.Mesh(G[0], scaf); m.renderOrder = 2; this.cut.add(m); }
+    this.buildGenes();
   }
-  tubeMesh(P, runs, step, rad, mat) { const T = tubes(P, runs, step, rad), g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(T.pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(T.nor, 3)); g.setAttribute('color', new THREE.BufferAttribute(T.col, 3, true)); g.setIndex(new THREE.BufferAttribute(T.idx, 1)); return new THREE.Mesh(g, mat); }
-  // a gene is drawn from its first to its last base; one shorter than 10 kb would be too thin to see and is drawn 10 kb long
-  geneRun(g, r = 1) { const L = Math.max(10e3, g.len), c = new THREE.Color(g.color); return [Math.max(0, g.bp - L / 2), Math.min(this.chroms[this.c].len, g.bp + L / 2), this.R * (g.len > 150e3 ? 0.023 : 0.03) * this.fat * r, [c.r * 255, c.g * 255, c.b * 255]]; }
-  buildGenes(step = innerWidth < 900 ? 9000 : 6000, rad = innerWidth < 900 ? 4 : 5) {
-    if (this.geneMeshes) this.geneMeshes.forEach((m) => { this.cut.remove(m); m.geometry.dispose(); }); this.geneMeshes = []; if (!this.paths || !this.genes.length) return; const runs = this.genes.map((g) => this.geneRun(g));
-    for (const P of this.paths) { const m = this.tubeMesh(P, runs, step, rad, this.loopMats.gene); this.cut.add(m); this.geneMeshes.push(m); }
-    // points along every gene, to find the one under the pointer: at most 60 kb apart
-    const pts = [], own = []; this.genes.forEach((g, i) => { const n = Math.max(1, Math.min(24, Math.ceil(g.len / 60e3))); g.at = this.paths.map((P) => { const o = P.point(g.bp, [0, 0, 0]); return new THREE.Vector3(o[0], o[1], o[2]); }); for (const P of this.paths) for (let k = 0; k < n; k++) { const o = P.point(g.bp - g.len / 2 + g.len * (k + 0.5) / n, [0, 0, 0]); pts.push(o[0], o[1], o[2]); own.push(i); } }); this.pk = { pts: new Float32Array(pts), own };
+  buildGenes() {
+    if (!this.fib) return; const F = this.fib, L = F.T[0].len; F.paint(this.genes);
+    // points along every gene, at most 60 kb apart: the one nearest the viewer carries its name
+    const pts = [], own = []; this.genes.forEach((g, i) => { const n = Math.max(1, Math.min(24, Math.ceil(g.len / 60e3))); g.p0 = own.length; for (const T of F.T) for (let k = 0; k < n; k++) { const o = T.point(Math.min(L, Math.max(0, g.bp - g.len / 2 + g.len * (k + 0.5) / n)), [0, 0, 0]); pts.push(o[0], o[1], o[2]); own.push(i); } g.pn = own.length - g.p0; }); this.pk = { pts: new Float32Array(pts), own }; this.shown = [];
   }
-  dropLoops() { this.cut.traverse((o) => { if (o.geometry) o.geometry.dispose(); }); this.cut.clear(); for (const k in this.loopMats || {}) this.loopMats[k].dispose(); if (this.beadMat) this.beadMat.dispose(); this.loopsFor = -1; this.paths = null; this.geneMeshes = null; this.pk = null; this.beads = null; this.beadY = null; this.hot = null; this.hotG = null; this.markMesh = null; }
-  // nucleosomes near the middle of the view, one drawn for about a hundred
-  buildBeads(yc) {
-    if (this.beads) { this.cut.remove(this.beads); this.beads.geometry.dispose(); } this.beadY = yc; const { H, R } = this, len = this.chroms[this.c].len, b0 = Math.max(0, (H / 2 - yc - 1.7) / H * len), b1 = Math.min(len, (H / 2 - yc + 1.7) / H * len), L = this.beadPts = []; for (const P of this.paths) for (let bp = b0; bp < b1; bp += 21e3) { const o = P.point(bp, [0, 0, 0]); L.push(new THREE.Vector3(o[0], o[1], o[2])); }
-    this.beads = new THREE.InstancedMesh(new THREE.SphereGeometry(R * 0.025, 8, 6), this.beadMat, Math.max(1, L.length)); const m4 = new THREE.Matrix4(); L.forEach((q, i) => { m4.makeTranslation(q.x, q.y, q.z); this.beads.setMatrixAt(i, m4); }); this.cut.add(this.beads);
+  dropLoops() { if (this.fib) this.fib.dispose(); this.cut.traverse((o) => { if (o.geometry) o.geometry.dispose(); }); this.cut.clear(); if (this.scafMat) this.scafMat.dispose(); this.fib = null; this.pk = null; this.shown = []; this.nucAt = null; }
+  setMark(q) { this.mark = q || null; }
+  // what shines this frame: the genes whose names stand beside the chromosome, the one under the pointer, and in gold the place that was searched for
+  drawThread(dt) {
+    const F = this.fib; if (!F || !this.cut.visible) return; const L = [], hot = this.hoverGi, W = new THREE.Color('#ffffff'); let seen = false;
+    for (const g of this.shown) { const h = g.gi === hot; seen = seen || h; L.push({ key: g.gi, g, color: h ? new THREE.Color(g.color).lerp(W, 0.6) : g.color, glow: h ? 0.6 : 0.07, k: h ? 1 : 0.86, x: h ? 0.7 : 0.36 }); }
+    if (!seen && hot >= 0) { const g = this.geneOf(hot); if (g) L.push({ key: hot, g, color: new THREE.Color(g.color).lerp(W, 0.6), glow: 0.75, x: 0.55 }); }
+    if (this.mark) { const q = this.mark; L.push({ key: 'mark', g: { bp: (q.a + q.b) / 2, len: q.b - q.a }, min: 24, color: '#ffbe4a', glow: 0.6, x: 0.7 }); } F.light(L);
+    const H = this.H, len = this.chroms[this.c].len, px = innerHeight * (this.renderer ? this.renderer.getPixelRatio() : 1) / 2 * this.camera.projectionMatrix.elements[5], all = this.inside || this.dnaA > 0.02;
+    const up = Math.max(0.3, Math.abs(new THREE.Vector3(0, 1, 0).applyQuaternion(this.q).y)), half = all ? (this.zoom < 1.3 ? 1e3 : (Math.tan(THREE.MathUtils.degToRad(19)) * (this.camDist / this.zoom + this.R * 3) + this.R * 2.5) / up) : this.cutH + 1, yc = all ? this.group.worldToLocal(this.focus.clone()).y : this.cutY;
+    F.frame(dt, { bp0: (H / 2 - yc - half) / H * len, bp1: (H / 2 - yc + half) / H * len, y: all ? 0 : this.cutY, h: all ? 1e4 : this.cutH, beads: this.beadA || 0, px, wide: 2 * F.r * px / (this.camDist / this.zoom) / (this.renderer ? this.renderer.getPixelRatio() : 1) });
   }
-  // one gene on both chromatids, brighter; and the stretch that was searched for, in gold
-  setHot(g) { const k = g ? g.gi : -1; if (this.hotG === k) return; this.hotG = k; if (this.hot) this.hot.forEach((m) => { this.cut.remove(m); m.geometry.dispose(); }); this.hot = null; if (!g || !this.paths) return; if (!this.hotMat) this.hotMat = new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false, clippingPlanes: this.slabPlanes }); const r = this.geneRun(g, 1.9); this.hot = this.paths.map((P) => { const m = this.tubeMesh(P, [r], 5000, 6, this.hotMat); this.cut.add(m); return m; }); }
-  setMark(q) { this.mark = q || null; if (this.markMesh) this.markMesh.forEach((m) => { this.cut.remove(m); m.geometry.dispose(); }); this.markMesh = null; if (!q || !this.paths) return; const mid = (q.a + q.b) / 2, L = Math.max(24e3, q.b - q.a), c = new THREE.Color('#e0a63c').multiplyScalar(0.8); this.markMesh = this.paths.map((P) => { const m = this.tubeMesh(P, [[Math.max(0, mid - L / 2), Math.min(P.len, mid + L / 2), this.R * 0.046 * this.fat, [c.r * 255, c.g * 255, c.b * 255]]], 6000, 6, this.loopMats.gene); this.cut.add(m); return m; }); }
-  // the gene under the pointer while the DNA is in view: the nearest within a few pixels, those in front first
+  geneOf(gi) { return (this.byGi || (this.byGi = new Map(this.genes.map((g) => [g.gi, g])))).get(gi); }
+  // what is under the pointer while the DNA is in view: a gene that shines, if one is near, else the gene that owns the very thread pointed at. pickedBp: that place on the chromosome
   pickGene(x, y) {
-    if (!this.pk || !(this.inside || this.seeThrough)) return -1; const M = new THREE.Matrix4().multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse).multiply(this.group.matrixWorld).elements, { pts, own } = this.pk, W = innerWidth / 2, Hh = innerHeight / 2, lim = this.inside ? 7 : 11; let best = -1, bs = Infinity;
-    const slab = !this.inside, h = this.cutH || 0, yc = this.cutY || 0;
-    for (let i = 0, j = 0; i < own.length; i++, j += 3) { const a = pts[j], b = pts[j + 1], c = pts[j + 2]; if (slab && Math.abs(b - yc) > h) continue; const w = M[3] * a + M[7] * b + M[11] * c + M[15]; if (w <= 0) continue; const dx = ((M[0] * a + M[4] * b + M[8] * c + M[12]) / w + 1) * W - x, dy = (1 - (M[1] * a + M[5] * b + M[9] * c + M[13]) / w) * Hh - y, d = Math.hypot(dx, dy); if (d > lim) continue; const sc = d / lim + w * 1.2; if (sc < bs) { bs = sc; best = own[i]; } }
-    return best < 0 ? -1 : this.genes[best].gi;
+    this.pickedBp = -1; if (!this.pk || !this.fib || !(this.inside || this.seeThrough)) return -1; const M = new THREE.Matrix4().multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse).multiply(this.group.matrixWorld).elements, { pts } = this.pk, W = innerWidth / 2, Hh = innerHeight / 2, lim = 9; let best = null, bs = Infinity;
+    const slab = !this.inside, h = slab ? this.cutH || 0 : 1e4, yc = slab ? this.cutY || 0 : 0;
+    for (const g of this.shown) for (let i = g.p0, j = g.p0 * 3; i < g.p0 + g.pn; i++, j += 3) { const a = pts[j], b = pts[j + 1], c = pts[j + 2]; if (Math.abs(b - yc) > h) continue; const w = M[3] * a + M[7] * b + M[11] * c + M[15]; if (w <= 0) continue; const dx = ((M[0] * a + M[4] * b + M[8] * c + M[12]) / w + 1) * W - x, dy = (1 - (M[1] * a + M[5] * b + M[9] * c + M[13]) / w) * Hh - y, d = Math.hypot(dx, dy); if (d > lim) continue; const sc = d / lim + w * 1.2; if (sc < bs) { bs = sc; best = g; } }
+    if (best) { this.pickedBp = best.bp; return best.gi; }
+    const at = this.bpAt(x, y); if (at < 0) return -1; const len = this.chroms[this.c].len, w = (this.R * 2.6 + 0.9) / this.H * len, bp = this.fib.pick(M, x, y, W, Hh, at - w, at + w, Math.max(5, 0.05 * this.zoom * 36), yc, h); if (bp < 0) return -1; this.pickedBp = bp;
+    for (const g of this.genes) if (Math.abs(g.bp - bp) <= g.len / 2 + 500) return g.gi; return -1; // the list runs from the best known down
   }
-  setInside(on) { this.inside = on; this.segb.forEach((b) => { const o = (b.dataset.v === 'dna') === on; b.classList.toggle('on', o); b.setAttribute('aria-pressed', o); }); if (on) { this.buildLoops(); if (this.mark) this.setMark(this.mark); this.warm(); } this.lastInteract = this.t; }
+  setInside(on) { this.inside = on; this.segb.forEach((b) => { const o = (b.dataset.v === 'dna') === on; b.classList.toggle('on', o); b.setAttribute('aria-pressed', o); }); if (on) this.prepareCut(); this.lastInteract = this.t; }
   show(c, genes) {
     this.c = c; const ch = this.chroms[c];
     this.body.clear();
@@ -427,15 +426,15 @@ export class ChromScene {
     this.labelHover = null; this.labelHoverEl = null;
     this.byGi = null; this.genes = (genes || []).map((g) => ({ ...g, y: this.H / 2 - g.bp / ch.len * this.H })).sort((a, b) => b.pri - a.pri || b.len - a.len);
     this.q.identity(); this.group.quaternion.identity(); this.inertia.x = this.inertia.y = 0; this.spinRate = 0.35; this.lastInteract = -10;
-    this.dropLoops(); this.cutA = 0; this.cut.visible = false; this.setNoCut(); this.dnaA = this.inside && !this.isMT ? 1 : 0; this.seg.style.display = this.isMT ? 'none' : ''; if (this.inside && !this.isMT) { this.buildLoops(); if (this.mark) this.setMark(this.mark); }
+    this.dropLoops(); this.cutA = 0; this.cut.visible = false; this.setNoCut(); this.dnaA = 0; this.seg.style.display = this.isMT ? 'none' : ''; this.askThread();
     this.zoom = this.zoomT = 1; this.focus.set(0, 0, 0); this.focusT.set(0, 0, 0); this.geneEls.forEach((el) => { el._k = null; }); this.setOverlay(this.ov);
-    this.fit(); this.camera.position.set(0, 0, this.camDist); clearTimeout(this.pre); this.pre = setTimeout(() => { if (this.c === c && this.paths == null) this.prepareCut(); }, 1800); // made ready while one looks at the whole chromosome
+    this.fit(); this.camera.position.set(0, 0, this.camDist); clearTimeout(this.pre); this.pre = setTimeout(() => { if (this.c === c) this.prepareCut(); }, 1800); // made ready while one looks at the whole chromosome
   }
   // patient overlay: ticks along the chromosome (they face the viewer) while the whole of it is in view; closer in, the
   // gene names take over, changed genes first
   setOverlay(ov, genes) {
     this.ov = ov && ov.on ? ov : null; if (this.tk) { this.scene.remove(this.tk); this.tk.dispose(); this.tk = null; } if (this.c == null) return;
-    if (genes) { const ch = this.chroms[this.c]; this.byGi = null; this.genes = genes.map((g) => ({ ...g, y: this.H / 2 - g.bp / ch.len * this.H })).sort((a, b) => b.pri - a.pri || b.len - a.len); this.geneEls.forEach((el) => { el._k = null; }); this.labelHover = this.labelHoverEl = null; this._hk = null; if (this.paths) { this.setHot(null); this.buildGenes(); } }
+    if (genes) { const ch = this.chroms[this.c]; this.byGi = null; this.genes = genes.map((g) => ({ ...g, y: this.H / 2 - g.bp / ch.len * this.H })).sort((a, b) => b.pri - a.pri || b.len - a.len); this.geneEls.forEach((el) => { el._k = null; }); this.labelHover = this.labelHoverEl = null; this._hk = null; this.buildGenes(); }
     if (this.ov && !this.isMT) { this.tk = tickMesh(this.ov, this.c, this.chroms[this.c].len, 260, (u) => this.H / 2 - u * this.H, this.R * 2.75, 1.9, 0.07); if (this.tk) this.scene.add(this.tk); }
   }
   placeTicks() {
@@ -499,10 +498,10 @@ export class ChromScene {
   }
   // build the cut-away for the zoom target and draw it once off screen: its geometry goes to the GPU and its shaders compile
   // now, not halfway through the zoom
-  prepareCut() { if (this.isMT || !this.renderer) return; const fresh = this.loopsFor !== this.c; this.buildLoops(); if (fresh) { if (this.mark) this.setMark(this.mark); this.warm(); } }
+  prepareCut() { if (this.isMT || !this.renderer || this.fib) return; this.buildLoops(); if (this.fib) this.warm(); }
   warm() {
     if (!this.renderer) return; const R = this.renderer, vis = this.cut.visible; if (!this.warmRT) this.warmRT = new THREE.WebGLRenderTarget(8, 8);
-    this.cut.visible = true; const prev = R.getRenderTarget(); R.setRenderTarget(this.warmRT); R.render(this.scene, this.camera); R.setRenderTarget(prev); this.cut.visible = vis;
+    this.cut.visible = true; const back = this.fib ? this.fib.warm() : () => {}; const prev = R.getRenderTarget(); R.setRenderTarget(this.warmRT); R.render(this.scene, this.camera); R.setRenderTarget(prev); this.cut.visible = vis; back();
   }
   get seeThrough() { return !this.isMT && this.cutA > 0.6; }
   reset() { this.zoomT = 1; this.focusT.set(0, 0, 0); this.resetting = true; this.inertia.x = this.inertia.y = 0; this.lastInteract = this.t - 1.8; }
@@ -536,17 +535,30 @@ export class ChromScene {
     const ch = this.chroms[this.c], yy = this.H / 2 - bp / ch.len * this.H;
     const [x, y] = this.project(yy); return { x, y, h: 0 };
   }
+  noteHTML(ch) {
+    const mb = Math.round(ch.len / 1e6), T = this.fib.T, loops = Math.round((T[0].S.length + T[1].S.length) / 2), long = 2 * ch.len / 1e6 / 66 / 0.68, here = this.H / (2 * this.R * 0.92), x = here / long; // measured: 66 Mb in both chromatids per µm of length, chromatids 0.68 µm wide
+    return `<button class="cx" aria-label="Hide this note" title="Hide this note">×</button><p class="ccm">All ${mb} million letters of this chromosome, packed as tightly as in a dividing cell. The genes named beside it shine, also through the DNA in front of them.</p>
+      <p class="ccl"><u>Measured:</u> how tightly the DNA is packed and how far along the chromosome a gene lies. <u>Simulated:</u> the path in between, so the side a gene faces and its depth.</p>
+      <details class="ccl"><summary>How it is made</summary>Each chromatid is one unbroken thread in about ${loops} loops of some 400,000 letters, with loops of some 80,000 on them. The thread fills ${Math.round(FILL * 100)}% of the space; measured are 32% to 45%. A gene’s place along it is right to about 1% of the length, near the ends and the centromere to 4%. Genes without a name beside them are only tinted; one under 10 kb is drawn 10 kb long.${x > 1.15 ? ` For its width, this chromosome is drawn about ${x < 1.95 ? x.toFixed(1) : Math.round(x)} times too long, to make room for the names.` : ''}
+      <span>Packing, human cells: Cisneros-Soberanis et al., J Cell Biol 2024; Ou et al., Science 2017. Loops: Gibcus et al., Science 2018 (chicken cells). No regular spiral is drawn, because Beckwith et al., Cell 2025, found none in human cells.</span></details>`;
+  }
+  // if the thread can't be loaded, the note says so and offers to try again
+  waitNote(wait) {
+    const on = !!(wait && this.fibErr); if (on === !!this.errOn) return; this.errOn = on; this.cutCap._c = -1; if (!on) { this.cutCap.style.display = 'none'; return; }
+    this.cutCap.innerHTML = '<p class="ccm">The DNA of this chromosome could not be loaded.</p><p class="ccl"><button type="button" class="again">Try again</button></p>'; this.cutCap.querySelector('.again').onclick = () => this.askThread(); this.cutCap.classList.remove('mini'); this.cutCap.style.left = '50%'; this.cutCap.style.opacity = 1; this.cutCap.style.display = 'block';
+  }
   updateCut(dt) {
-    const wantD = this.inside && !this.isMT ? 1 : 0; this.dnaA += (wantD - this.dnaA) * Math.min(1, dt * 3.2); if (Math.abs(wantD - this.dnaA) < 0.004) this.dnaA = wantD;
+    if (!this.isMT && !this.fib && (this.inside || (this.cutOn && this.zoomT > 3))) this.prepareCut(); // opens as soon as the thread is here
+    const ready = !!this.fib, wait = !this.isMT && !ready && (this.inside || (this.cutOn && this.zoom > 3)); this.segb[1].classList.toggle('busy', wait && !this.fibErr); this.waitNote(wait);
+    const wantD = this.inside && ready ? 1 : 0; this.dnaA += (wantD - this.dnaA) * Math.min(1, dt * 3.2); if (Math.abs(wantD - this.dnaA) < 0.004) this.dnaA = wantD;
     this.mat.transparent = this.dnaA > 0; this.mat.opacity = 1 - this.dnaA; this.mat.depthWrite = this.dnaA < 0.5; this.body.visible = this.dnaA < 0.99 || this.isMT; if (this.isMT) { this.mat.transparent = false; this.mat.opacity = 1; }
-    const want = this.cutOn && !this.isMT ? Math.max(this.dnaA, smooth(3.0, 4.2, this.zoom)) : this.dnaA;
+    const want = !ready ? 0 : this.cutOn ? Math.max(this.dnaA, smooth(3.0, 4.2, this.zoom)) : this.dnaA;
     this.cutA += (want - this.cutA) * Math.min(1, dt * 4);
     const L = this.cutLabs;
-    if (this.cutA < 0.01) { this.cutAvoid = []; this.cut.visible = false; this.setNoCut(); for (const k in L) L[k].style.display = 'none'; this.cutCap.style.display = 'none'; this.infoBtn.style.display = 'none'; return; }
+    if (this.cutA < 0.01) { this.cutAvoid = []; this.cut.visible = false; this.setNoCut(); for (const k in L) L[k].style.display = 'none'; if (!this.errOn) this.cutCap.style.display = 'none'; this.infoBtn.style.display = 'none'; document.body.classList.toggle('capon', !!this.errOn); return; }
     const h = this.cutA * Math.min(2.0, 0.3 * 25 / this.zoom);
     const yc = THREE.MathUtils.clamp(this.group.worldToLocal(this.focus.clone()).y, -this.H / 2 + h + 0.5, this.H / 2 - h - 0.5);
-    const ycT = THREE.MathUtils.clamp(this.group.worldToLocal(this.focusT.clone()).y, -this.H / 2 + 0.9, this.H / 2 - 0.9);
-    this.prepareCut(); this.cutH = h; this.cutY = yc;
+    this.cutH = h; this.cutY = yc;
     const a = new THREE.Vector3(0, 1, 0).applyQuaternion(this.q), C = this.group.localToWorld(new THREE.Vector3(0, yc, 0));
     const v = this.camera.position.clone().sub(C), perp = v.addScaledVector(a, -v.dot(a));
     const n = perp.lengthSq() > 1e-6 ? perp.normalize().negate() : new THREE.Vector3(0, 0, -1);
@@ -559,11 +571,11 @@ export class ChromScene {
     this.slabPlanes[0].setFromNormalAndCoplanarPoint(a.clone().negate(), C.clone().addScaledVector(a, h));
     this.slabPlanes[1].setFromNormalAndCoplanarPoint(a, C.clone().addScaledVector(a, -h)); }
     this.cut.visible = true;
-    const beadA = smooth(5.0, 6.3, this.zoom) * this.cutA; this.beadMat.opacity = beadA; if (beadA > 0.01 && (this.beadY == null || Math.abs(ycT - this.beadY) > 0.7)) this.buildBeads(ycT); if (this.beads) this.beads.visible = beadA > 0.01;
+    const beadA = this.beadA = smooth(5.0, 6.3, this.zoom) * this.cutA;
     this.infoBtn.style.display = this.cutA > 0.5 && this.capHidden ? '' : 'none';
     if (this.cutA > 0.5 && !this.capHidden) {
       const ch = this.chroms[this.c];
-      if (this.cutCap._c !== this.c) { this.cutCap._c = this.c; this.cutCap.innerHTML = `<button class="cx" aria-label="Hide this note" title="Hide this note">×</button><p class="ccm"><u>Measured:</u> how far along the chromosome a gene lies. <u>Simulated:</u> the side it faces and its depth.</p><p class="ccl">Each chromatid is one thread of DNA from end to end, with all its genes in colour. A gene’s place along it is drawn true to about 1% of the length. The thread is folded into about ${Math.round(ch.len / 400e3).toLocaleString()} loops of 400 kb, each with loops of 80 kb, around a scaffold that turns once in 12 Mb. <span>Loop sizes: Gibcus et al., Science 2018 (Hi-C of dividing chicken cells). Genes under 10 kb are drawn 10 kb long.</span></p>`; this.cutCap.querySelector('.cx').onclick = () => this.setCapHidden(true); }
+      if (this.cutCap._c !== this.c) { this.cutCap._c = this.c; this.cutCap.innerHTML = this.noteHTML(ch); this.cutCap.querySelector('.cx').onclick = () => this.setCapHidden(true); }
       // centred in the space left free by the info card (it sits on the right when the window is wide)
       const card = document.getElementById('card'), cr = card && card.classList.contains('open') && !card.classList.contains('sf-collapsed') ? card.getBoundingClientRect() : null;
       const right = cr && cr.left > innerWidth * 0.4 ? cr.left - 14 : innerWidth - 14, left = 14;
@@ -578,8 +590,8 @@ export class ChromScene {
     if (this.ctl && this.ctl.offsetParent) avoid.push(rectOf(this.ctl));
     this.cutAvoid = avoid; // the band and gene labels keep clear of these too
     // labels on the chromatid nearer the camera
-    const camL = this.group.worldToLocal(this.camera.position.clone()), H = this.H, len = this.chroms[this.c].len, at = (P, y) => { const o = P.scaffold((H / 2 - y) / H * len, []); return new THREE.Vector3(o[0], o[1], o[2]); };
-    let part = null, best = Infinity; if (this.paths) for (const P of this.paths) { const d = at(P, yc).distanceTo(camL); if (d < best) { best = d; part = P; } }
+    const camL = this.group.worldToLocal(this.camera.position.clone()), H = this.H, len = this.chroms[this.c].len, at = (T, y) => new THREE.Vector3(...T.scaffold(y, []));
+    let part = null, best = Infinity; if (this.fib) for (const P of this.fib.T) { const d = at(P, yc).distanceTo(camL); if (d < best) { best = d; part = P; } }
     const place = (el, local, show, dx = 14) => {
       if (!show) { el.style.display = 'none'; return; }
       const w = this.group.localToWorld(local.clone()).project(this.camera), x = (w.x * 0.5 + 0.5) * innerWidth;
@@ -596,7 +608,8 @@ export class ChromScene {
     };
     if (part && this.zoom > 2.4) {
       place(L.scaf, at(part, yc + h * 0.45), this.cutA > 0.4);
-      let bb = null, bs = Infinity; if (this.beads) for (let i = 0; i < this.beadPts.length; i += 7) { const p = this.beadPts[i]; if (Math.abs(p.y - (yc - h * 0.55)) > h * 0.25) continue; const d = p.distanceTo(camL); if (d < bs) { bs = d; bb = p; } }
+      // a nucleosome in front carries the name; it keeps it until it has turned away
+      let bb = null; if (beadA > 0.3) { const yt = yc - h * 0.55, N = this.nucAt, seen = (p) => Math.abs(p.y - yt) < h * 0.3 && p.clone().sub(at(part, p.y)).normalize().dot(camL.clone().sub(at(part, p.y)).normalize()) > 0.75; if (N && N.P === part && seen(N.p)) bb = N.p; else { const n = part.n, m = Math.round((H / 2 - yt) / H * n), w = Math.round(0.12 / H * n); let bs = Infinity; for (let i = Math.max(0, m - w); i < Math.min(n, m + w); i++) { const j = (i + 1) * 3, d = Math.hypot(part.P[j] - camL.x, part.P[j + 1] - camL.y, part.P[j + 2] - camL.z); if (d < bs) { bs = d; bb = new THREE.Vector3(part.P[j], part.P[j + 1], part.P[j + 2]); } } this.nucAt = bb && { P: part, p: bb }; } }
       place(L.nuc, bb || new THREE.Vector3(), !!bb && beadA > 0.3, 10); L.loop.style.display = 'none';
     } else for (const k in L) L[k].style.display = 'none';
   }
@@ -654,20 +667,27 @@ export class ChromScene {
     }
     for (let i = nb; i < this.bandEls.length; i++) this.bandEls[i].style.display = 'none';
     const inA = this.pk && !this.isMT ? THREE.MathUtils.clamp((this.cutA - 0.4) / 0.3, 0, 1) : 0, geneA = this.isMT ? 0 : Math.max(THREE.MathUtils.clamp((this.zoom - 2.0) / 0.6, 0, 1), this.inside ? inA : 0), vp = new THREE.Vector3(), cx0 = this.project(0)[0], maxG = this.zoom < 1.6 ? 26 : this.geneEls.length;
-    const spot = (g) => { let b = null; for (const q of g.at) { if (!this.inside && Math.abs(q.y - this.cutY) > this.cutH * 0.98) return null; const w = this.group.localToWorld(vp.copy(q)).project(this.camera), x = (w.x * 0.5 + 0.5) * innerWidth, y = (-w.y * 0.5 + 0.5) * innerHeight; if (!b || x > b[0]) b = [x, y]; } return b; }; // of the two copies, the one nearer the names
+    const pv = this.pk && inA > 0.02 ? new THREE.Matrix4().multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse).multiply(this.group.matrixWorld).elements : null, camL = this.group.worldToLocal(this.camera.position.clone()), was = new Set(this.shown), now = [];
+    const spot = (g) => {
+      const P = this.pk.pts, slab = !this.inside; if (slab && Math.abs(g.y - this.cutY) > this.cutH + g.len / ch.len * this.H / 2 + 1) return null; let b = null, bw = Infinity;
+      for (let i = g.p0, j = i * 3; i < g.p0 + g.pn; i++, j += 3) { if (slab && Math.abs(P[j + 1] - this.cutY) > this.cutH * 0.97) continue; let w = pv[3] * P[j] + pv[7] * P[j + 1] + pv[11] * P[j + 2] + pv[15]; w -= 0.7 * (pv[0] * P[j] + pv[4] * P[j + 1] + pv[8] * P[j + 2] + pv[12]) / this.camera.projectionMatrix.elements[0]; if (g.pa === i) w -= 0.15; if (w < bw) { bw = w; b = i; } } // in front and towards the names; the point that had the name keeps it while another is hardly better
+      if (b == null) return null; const j = b * 3, x = P[j], y = P[j + 1], z = P[j + 2], w = pv[3] * x + pv[7] * y + pv[11] * z + pv[15], k = b < g.p0 + g.pn / 2 ? -1 : 1, f = chromatidAt(ch, this.H, this.R, k, 1, THREE.MathUtils.clamp((this.H / 2 - y) / this.H, 0, 1)), cx = camL.x - f.x, cz = camL.z, m = Math.hypot(cx, cz) || 1, front = ((x - f.x) * cx + z * cz) / m / f.r;
+      if (w <= 0 || front < (was.has(g) ? -0.15 : 0.15)) return null; g.pa = b;
+      return [((pv[0] * x + pv[4] * y + pv[8] * z + pv[12]) / w * 0.5 + 0.5) * innerWidth, (0.5 - (pv[1] * x + pv[5] * y + pv[9] * z + pv[13]) / w * 0.5) * innerHeight];
+    };
     let ng = 0;
     if (geneA > 0.02) for (const g of this.genes) {
       if (ng >= maxG) break;
-      const S = inA > 0.02 && g.at ? spot(g) : null; if (inA > 0.5 && !S) continue; const E = edge(g.y), x0 = E[0], off = E[2], ay = S ? S[1] : E[1], w = 12 + g.name.length * 7.4, ax = Math.min(W - w - 30, S ? Math.max(x0 + off, S[0] + 14) : x0 + off);
+      const S = pv ? spot(g) : null; if (inA > 0.5 && !S) continue; const E = edge(g.y), x0 = E[0], off = E[2], ay = S ? S[1] : E[1], w = 12 + g.name.length * 7.4, ax = Math.min(W - w - 30, S ? Math.max(x0 + off, S[0] + 14) : x0 + off);
       if (ay < 54 || ay > Hh - 20 || !free(ax, ay - 8, w + 18, 16)) continue;
       const el = this.geneEls[ng++]; el.style.display = 'flex'; el.style.opacity = geneA;
       if (el._k !== g.gi) { el._k = g.gi; el._g = g; el.innerHTML = `<i></i><span style="color:${g.color}">${g.name}</span>`; }
       el.classList.toggle('hot', this.labelHover && this.labelHover.g === g);
       const I = el.firstChild, li = S ? Math.max(14, ax - S[0]) : 14; I.style.width = li.toFixed(0) + 'px'; I.style.marginLeft = (14 - li).toFixed(0) + 'px'; el.classList.toggle('at', !!S);
       el.style.transform = `translate(${ax.toFixed(1)}px,${ay.toFixed(1)}px) translate(0,-50%)`;
-      geneRight = Math.max(geneRight, ax + w + 18);
+      geneRight = Math.max(geneRight, ax + w + 18); if (S) now.push(g);
     }
-    for (let i = ng; i < this.geneEls.length; i++) this.geneEls[i].style.display = 'none';
+    for (let i = ng; i < this.geneEls.length; i++) this.geneEls[i].style.display = 'none'; this.shown = now;
     // hover: a gene or band label wins over the pointer on the chromosome itself
     if (this.labelHoverEl && this.labelHoverEl.style.display === 'none') this.labelHover = this.labelHoverEl = null;
     const p = this.pointer; let hov = null;
@@ -676,12 +696,12 @@ export class ChromScene {
       hov = L.kind === 'gene' ? { gi: L.g.gi, bp: L.g.bp, y: L.g.y, ax: r.right, ay: r.top + r.height / 2, side: 'right' }
         : { band: L.b, y: L.b.y, ax: r.left, ay: r.top + r.height / 2, side: 'left' };
     } else if (p && !this.dragging && (!this.canvas || document.elementFromPoint(p.x, p.y) === this.canvas)) {
-      const pg = this.pickGene(p.x, p.y), bp = pg >= 0 ? (this.byGi || (this.byGi = new Map(this.genes.map((g) => [g.gi, g])))).get(pg).bp : this.bpAt(p.x, p.y);
-      if (bp >= 0) hov = { bp, gi: pg >= 0 ? pg : undefined, y: this.H / 2 - bp / ch.len * this.H, ax: p.x, ay: p.y, side: 'right' };
+      const pg = this.pickGene(p.x, p.y), bp = this.pickedBp >= 0 ? this.pickedBp : this.bpAt(p.x, p.y);
+      if (bp >= 0) hov = { bp, free: pg < 0 && this.pickedBp >= 0, gi: pg >= 0 ? pg : undefined, y: this.H / 2 - bp / ch.len * this.H, ax: p.x, ay: p.y, side: 'right' };
     }
     this.hoverBp = hov && hov.bp != null && !this.labelHover ? hov.bp : -1;
     const showBand = hov && hov.band, onG = hov && hov.gi != null && this.pk && this.cutA > 0.5; this.hoverGi = onG ? hov.gi : -1;
-    this.setHot(onG ? (this.byGi || (this.byGi = new Map(this.genes.map((g) => [g.gi, g])))).get(hov.gi) : null);
+    this.drawThread(dt);
     this.bandSleeve.visible = !!showBand; this.bandEdges.forEach((r) => (r.visible = !!showBand));
     if (showBand) {
       const b = hov.band, h = Math.max(0.03, Math.abs(b.y1 - b.y0)), rr = this.R * 2.75;
@@ -691,12 +711,12 @@ export class ChromScene {
     }
     if (hov && (hoverInfo || this.bandInfo)) {
       if (!showBand) {
-        this.ring.visible = !onG; this.ring.position.set(0, hov.y, 0);
+        this.ring.visible = !onG && !hov.free; this.ring.position.set(0, hov.y, 0);
         const tc = Math.abs((this.H / 2 - hov.y) / this.H - cm), s = this.R * (1.5 + 1.6 * smooth(0, 0.18, tc));
         this.ring.scale.set(s, s, 1); this.ring.material.opacity = 0.6 + 0.3 * Math.sin(this.t * 6);
       } else this.ring.visible = false;
       const key = showBand ? 'b' + hov.band.i : 'g' + (hov.gi ?? '') + ':' + Math.round(hov.bp / 2000);
-      if (this._hk !== key) { this._hk = key; this.hl.innerHTML = showBand ? (this.bandInfo ? this.bandInfo(hov.band) : '') : hoverInfo(hov.bp, hov.gi); }
+      if (this._hk !== key) { this._hk = key; this.hl.innerHTML = showBand ? (this.bandInfo ? this.bandInfo(hov.band) : '') : hoverInfo(hov.bp, hov.gi, hov.free); }
       this.hl.style.display = 'block';
       // the card sits beside the label columns: right of the gene names or left of the band names
       const bw = Math.min(300, this.hl.offsetWidth || 200), bh = this.hl.offsetHeight || 160;
