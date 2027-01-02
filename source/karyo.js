@@ -377,7 +377,7 @@ export class ChromScene {
     if (this.mark) { const q = this.mark; L.push({ key: 'mark', g: { bp: (q.a + q.b) / 2, len: q.b - q.a }, min: 24, color: '#ffb02e', k: 0.8, glow: 0.1, x: 0.55 }); } F.light(L);
     const R = this.R, ch = this.chroms[this.c], len = ch.len, px = innerHeight * (this.renderer ? this.renderer.getPixelRatio() : 1) / 2 * this.camera.projectionMatrix.elements[5], all = this.inside || this.dnaA > 0.02;
     const up = Math.max(0.3, Math.abs(new THREE.Vector3(0, 1, 0).applyQuaternion(this.q).y)), half = all ? (this.zoom < 1.3 ? 1e3 : Math.tan(THREE.MathUtils.degToRad(19)) * (this.camDist / this.zoom + R * 2) * 1.06 / up + R * 2 * Math.sqrt(1 - Math.min(1, up * up)) + 0.4) : this.cutH + 0.75, yc = all ? this.group.worldToLocal(this.focus.clone()).y : this.cutY;
-    F.frame(dt, { bp0: half > 99 ? 0 : this.bpOf(yc + half), bp1: half > 99 ? len : this.bpOf(yc - half), dim: hot >= 0 ? 1 : 0, scaf: !all, eye: this.group.worldToLocal(this.camera.position.clone()), body: [R * 0.84, R, this.H / 2, this.yOf((ch.cen[0] + ch.cen[1]) / 2)], y: all ? 0 : this.cutY, h: all ? 1e4 : this.cutH, beads: this.beadA || 0, px, wide: 2 * F.r * px / (this.camDist / this.zoom) / (this.renderer ? this.renderer.getPixelRatio() : 1) });
+    F.frame(dt, { bp0: half > 99 ? 0 : this.bpOf(yc + half), bp1: half > 99 ? len : this.bpOf(yc - half), dim: hot >= 0 ? 1 : 0, scaf: !all, links: this.mag > (all ? 8.4 : 7), eye: this.group.worldToLocal(this.camera.position.clone()), body: [R * 0.84, R, this.H / 2, this.yOf((ch.cen[0] + ch.cen[1]) / 2)], y: all ? 0 : this.cutY, h: all ? 1e4 : this.cutH, beads: this.beadA || 0, px, wide: 2 * F.r * px / (this.camDist / this.zoom) / (this.renderer ? this.renderer.getPixelRatio() : 1) });
   }
   geneOf(gi) { return (this.byGi || (this.byGi = new Map(this.genes.map((g) => [g.gi, g])))).get(gi); }
   // what is under the pointer while the DNA is in view: the gene that colours the very thread pointed at, or none. pickedBp: that place on the chromosome
@@ -471,7 +471,7 @@ export class ChromScene {
     const y = this.yOf(bp);
     this.group.updateMatrixWorld(); this.focusT.copy(this.group.localToWorld(new THREE.Vector3(0, y, 0))); this.keepOnChromosome();
     this.prepareCut(); // build and upload the cut-away first, so the zoom runs without a pause
-    this.zoomT = Math.max(this.zoomT, Math.min(Math.max(1.7, 5.8 * this.camDist / FAR), this.zoomCap()));
+    this.zoomT = Math.max(this.zoomT, Math.min(Math.max(1.7, 5.4 * this.camDist / FAR), this.zoomCap()));
     if (!this.cutOn) { this.cutOn = true; if (this.cbtn) this.cbtn.classList.add('on'); }
     this.lastInteract = this.t; this.inertia.x = this.inertia.y = 0; this.resetting = false;
   }
@@ -550,7 +550,7 @@ export class ChromScene {
     this.slabPlanes[0].setFromNormalAndCoplanarPoint(a.clone().negate(), C.clone().addScaledVector(a, h));
     this.slabPlanes[1].setFromNormalAndCoplanarPoint(a, C.clone().addScaledVector(a, -h)); }
     this.cut.visible = true;
-    const beadA = this.beadA = smooth(5.0, 6.3, this.mag) * this.cutA;
+    const beadA = this.beadA = smooth(5.9, 6.5, this.mag) * this.cutA;
     this.infoBtn.style.display = this.cutA > 0.5 && this.capHidden ? '' : 'none';
     if (this.cutA > 0.5 && !this.capHidden) {
       const ch = this.chroms[this.c];

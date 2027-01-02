@@ -144,18 +144,18 @@ export class FibreView {
     for (const [k, s] of this.lit) if (!want.has(k)) s.want = 0;
   }
   // i0, i1: the points in view; beads: 0 = thread, 1 = nucleosomes; px: pixels per unit at distance 1
-  frame(dt, { bp0, bp1, dim = 0, scaf = true, eye, body, y = 0, h = 1e4, beads = 0, px, wide }) { // wide: how many pixels wide the thread would be
+  frame(dt, { bp0, bp1, dim = 0, scaf = true, links = true, eye, body, y = 0, h = 1e4, beads = 0, px, wide }) { // wide: how many pixels wide the thread would be
     const near = wide > 3.4, shape = wide > 9 ? 'near' : 'mid';
     const Q = 500, r = this.r, M = this.M, zig = this.a * 0.27, rb = this.a * 0.25; // a ball of 11 nm where a is 22.8 nm
     M.scaf.uniforms.uR.value = this.R * 0.042;
     this.dim = (this.dim || 0) + (dim - (this.dim || 0)) * Math.min(1, dt * 6);
     for (const k in M) { const u = M[k].uniforms; u.uDim.value = 1 - 0.55 * this.dim; u.uEye.value.copy(eye); u.uBody.value.set(...body); u.uPx.value = px; u.uY.value = y; u.uH.value = h; }
     for (const k of ['far', 'near', 'bead', 'link']) M[k].uniforms.uH.value = h + 0.4; // the thread goes on behind the edge of the opening
-    const thin = 1 - 0.92 * Math.max(0, beads * 2 - 1), ball = Math.min(1, beads * 1.8), hr = near ? r * 1.25 : this.rFar * 0.9; M.far.uniforms.uR.value = this.rFar; M.near.uniforms.uR.value = r * thin; M.lit.uniforms.uR.value = M.litX.uniforms.uR.value = hr * thin; M.lit.uniforms.uPush.value = M.litX.uniforms.uPush.value = hr * 0.5; M.lit.uniforms.uMin.value = M.litX.uniforms.uMin.value = 1.1;
+    const thin = 1 - 0.92 * Math.max(0, beads * 2 - 1), ball = Math.min(1, beads * 2), hr = near ? r * 1.25 : this.rFar * 0.9; M.far.uniforms.uR.value = this.rFar; M.near.uniforms.uR.value = r * thin; M.lit.uniforms.uR.value = M.litX.uniforms.uR.value = hr * thin; M.lit.uniforms.uPush.value = M.litX.uniforms.uPush.value = hr * 0.5; M.lit.uniforms.uMin.value = M.litX.uniforms.uMin.value = 1.1;
     for (const k of ['bead', 'link', 'litB', 'litBX']) { const u = M[k].uniforms; u.uZ.value = zig; u.uR.value = rb * ball * (k[0] === 'l' && k !== 'link' ? 1.18 : 1); u.uPush.value = k[0] === 'l' && k !== 'link' ? rb * 0.5 : 0; }
     for (const z of this.Z) z.o.visible = scaf;
     const n = this.T[0].n, i0 = Math.max(0, Math.floor(bp0 / KB / Q) * Q), i1 = Math.min(n - 1, Math.ceil(bp1 / KB / Q) * Q);
-    for (const s of this.S) { s.far.o.visible = !near; s.near.o.visible = near && beads < 0.98; s.bead.o.visible = beads > 0.02; s.link.o.visible = beads > 0.5; for (const k in s) if (s[k].o.visible) { if (k === 'far') s[k].set(Math.floor(i0 / this.K), Math.ceil(i1 / this.K)); else { if (k === 'near') s[k].use(shape); s[k].set(i0, i1); } } }
+    for (const s of this.S) { s.far.o.visible = !near; s.near.o.visible = near && beads < 0.9; s.bead.o.visible = beads > 0.02; s.link.o.visible = links && beads > 0.5; for (const k in s) if (s[k].o.visible) { if (k === 'far') s[k].set(Math.floor(i0 / this.K), Math.ceil(i1 / this.K)); else { if (k === 'near') s[k].use(shape); s[k].set(i0, i1); } } }
     for (const [key, s] of this.lit) { s.A += (s.want - s.A) * Math.min(1, dt * (s.want ? 7 : 4)); if (!s.want && s.A < 0.02) { for (const q of s.k) for (const k in q) q[k].o.visible = false; this.lit.delete(key); this.pool.push(s); continue; } const see = s.i[1] >= i0 && s.i[0] <= i1; for (const q of s.k) { q.lit.use(shape); q.litX.use(shape); const f = !near && s.far; q.litF.o.visible = see && f; q.litFX.o.visible = see && f && s.x > 0; q.lit.o.visible = see && !f && beads < 0.98; q.litX.o.visible = q.lit.o.visible && s.x > 0; q.litB.o.visible = see && beads > 0.02; q.litBX.o.visible = see && beads > 0.02 && s.x > 0; } }
   }
   // everything drawable for one picture, so that the graphics card has the data and the shaders before they are needed; returns the way back
