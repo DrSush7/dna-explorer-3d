@@ -4,7 +4,7 @@ import { rgb } from './impact.js';
 const LETC = { A: [0.36, 0.86, 0.5], C: [0.33, 0.62, 1], G: [1, 0.8, 0.28], T: [1, 0.4, 0.42] };
 const lin = (c) => { const k = new THREE.Color().setRGB(c[0], c[1], c[2], THREE.SRGBColorSpace); return [k.r, k.g, k.b]; }, LC = Object.fromEntries(Object.entries(LETC).map(([k, v]) => [k, lin(v)]));
 const RGB = Array.from({ length: 161 }, (_, i) => lin(rgb(i / 2)));
-export const TALL = 45; // the score that fills the full height
+export const TALL = 50; // the score that fills the full height
 export class Skyline {
   constructor(scene, quads = 1400, order = 2) {
     const g = this.geo = new THREE.BufferGeometry(), dyn = (n) => new THREE.BufferAttribute(new Float32Array(quads * 4 * n), n).setUsage(THREE.DynamicDrawUsage), I = new Uint32Array(quads * 6); for (let i = 0; i < quads; i++) I.set([0, 1, 2, 2, 1, 3].map((k) => k + i * 4), i * 6);
@@ -16,8 +16,8 @@ export class Skyline {
   begin() { this.n = 0; this.ln = 0; }
   // a quad: a0 and b0 at the foot, a1 and b1 on top; colour at the foot and on top with its strength
   quad(a0, b0, a1, b1, c, lo, hi) { if (this.n >= this.quads) return; const P = this.geo.attributes.position.array, C = this.geo.attributes.aC.array, i = this.n++ * 4; [a0, b0, a1, b1].forEach((v, k) => { P[(i + k) * 3] = v.x; P[(i + k) * 3 + 1] = v.y; P[(i + k) * 3 + 2] = v.z; const j = (i + k) * 4; C[j] = c[0]; C[j + 1] = c[1]; C[j + 2] = c[2]; C[j + 3] = k < 2 ? lo : hi; }); }
-  // S: [{ x0, x1, v }] steps along the DNA with the highest score in each; foot: distance from the axis, tall: height of a score of TALL
-  lay(S, frame, foot, tall) { const { a, b, t, u, v, w } = this; for (const s of S) { frame(s.x0, a, t, u); v.copy(a).addScaledVector(u, foot); const h = Math.max(0.05, Math.min(1.15, s.v / TALL) * tall); w.copy(a).addScaledVector(u, foot + h); const a0 = v.clone(), a1 = w.clone(); frame(s.x1, b, t, u); v.copy(b).addScaledVector(u, foot); w.copy(b).addScaledVector(u, foot + h); this.quad(a0, v, a1, w, RGB[Math.min(160, Math.round(s.v * 2))], 0.25, 0.95); } }
+  // S: [{ x0, x1, v, x }] columns along the DNA: v = average, drawn solid, x = highest, a faint tip above it; foot: distance from the axis, tall: height of a score of TALL
+  lay(S, frame, foot, tall) { const { a, b, t, u, v, w } = this; const H = (q) => Math.max(0.05, Math.min(1.15, q / TALL) * tall); for (const s of S) { frame(s.x0, a, t, u); const a0 = a.clone().addScaledVector(u, foot), ua = u.clone(); frame(s.x1, b, t, u); v.copy(b).addScaledVector(u, foot); const bar = (h0, h1, q, lo, hi) => this.quad(a0.clone().addScaledVector(ua, h0), v.clone().addScaledVector(u, h0), a0.clone().addScaledVector(ua, h1), w.copy(v).addScaledVector(u, h1), RGB[Math.min(160, Math.round(q * 2))], lo, hi), h = H(s.v); bar(0, h, s.v, 0.25, 0.95); if (s.x > s.v + 1) bar(h, H(s.x), s.x, 0.24, 0.2); } }
   // one letter at x: three bars side by side. T: [{ to, v }]
   bars(x, T, frame, foot, tall, wide) { const { a, t, u } = this; frame(x, a, t, u); T.forEach((q, i) => { const d = (i - (T.length - 1) / 2) * wide * 1.15, h = Math.max(0.03, Math.min(1.15, q.v / TALL) * tall), k = a.clone().addScaledVector(t, d).addScaledVector(u, foot), f = (e, y) => k.clone().addScaledVector(t, e * wide / 2).addScaledVector(u, y); this.quad(f(-1, 0), f(1, 0), f(-1, h), f(1, h), LC[q.to], 0.55, 1); }); }
   // a thin line at a score, as a guide

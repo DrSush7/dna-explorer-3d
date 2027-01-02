@@ -35,6 +35,12 @@ const STOP = [[0, 0x2a, 0x45, 0x70], [10, 0x2f, 0xa8, 0xc9], [20, 0xf5, 0xd5, 0x
 export function rgb(v) { const x = Math.max(0, Math.min(40, v)); let i = 1; while (i < 4 && x > STOP[i][0]) i++; const a = STOP[i - 1], b = STOP[i], f = (x - a[0]) / (b[0] - a[0]); return [1, 2, 3].map((k) => (a[k] + (b[k] - a[k]) * f) / 255); }
 export const css = (v) => `rgb(${rgb(v).map((x) => Math.round(x * 255)).join(',')})`;
 export const ink = (v) => css(Math.max(v, 7.5)); // for figures: never darker than can be read
+// letters gathered into columns: v = the average of their scores (each letter by its highest change), x = the highest among them
+export class Columns {
+  constructor(n) { this.x = new Float32Array(n).fill(-1); this.s = new Float64Array(n); this.k = new Uint32Array(n); this.n = n; }
+  add(a, b, v) { for (let j = a; j <= b; j++) { if (v > this.x[j]) this.x[j] = v; this.s[j] += v; this.k[j]++; } }
+  each(f) { for (let j = 0; j < this.n; j++) if (this.k[j]) f(j, this.s[j] / this.k[j], this.x[j]); }
+}
 // the places where a change would matter most: best letters, at least gap apart
 export function peaks(I, k = 6, gap = 12) { const L = []; I.each((p, v) => { if (L.length < 400 || v > L[L.length - 1].v) { L.push({ p, v }); if (L.length > 800) { L.sort((a, b) => b.v - a.v); L.length = 400; } } }); L.sort((a, b) => b.v - a.v || a.p - b.p); const o = []; for (const x of L) { if (o.every((y) => Math.abs(y.p - x.p) >= gap)) o.push(x); if (o.length >= k) break; } return o; }
 export const shares = (I) => { const n = [0, 0, 0, 0]; I.each((p, v) => { n[v >= 30 ? 3 : v >= 20 ? 2 : v >= 10 ? 1 : 0]++; }); return n; };

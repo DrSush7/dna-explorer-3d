@@ -453,7 +453,7 @@ body:not(:has(#agebar.on)) .gt-win{max-width:calc(100vw - 1310px)}@media (max-wi
 .gt-wrap canvas{display:block}
 .gt-lens{position:absolute;left:0;top:-3px;height:31px;border-radius:7px;border:1.5px solid rgba(223,241,255,.9);background:rgba(160,215,255,.13);box-shadow:0 0 16px rgba(120,200,255,.45);opacity:0;pointer-events:none;transition:opacity .25s}
 .gt-lens.on{opacity:1}
-.gt-tip{position:absolute;bottom:38px;left:0;transform:translateX(-50%);display:none;padding:5px 9px;border-radius:8px;background:rgba(3,20,42,.94);border:1px solid var(--line);font:500 11px var(--mono);white-space:nowrap;pointer-events:none}
+.gt-tip{position:absolute;bottom:56px;left:0;transform:translateX(-50%);display:none;padding:5px 9px;border-radius:8px;background:rgba(3,20,42,.97);border:1px solid var(--line);font:500 11px var(--mono);white-space:nowrap;pointer-events:none}
 #gwin{position:absolute;top:calc(100% + 7px);left:50%;transform:translateX(-50%);white-space:nowrap;padding:4px 9px;border-radius:8px;border:1px solid rgba(159,216,255,.35);background:rgba(8,24,46,.85);font:500 11.5px var(--mono);color:#dff1ff}
 #gwin[hidden]{display:none}
 #card .seebend.gostrong{display:block}

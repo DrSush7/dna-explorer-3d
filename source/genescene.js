@@ -16,7 +16,7 @@ import { Rna } from './rna.js';
 import { Binders, sideOf } from './tfscene.js';
 import { Trough, spans } from './elscene.js';
 import { Skyline } from './impactscene.js';
-import { css as impCol, topShare } from './impact.js';
+import { css as impCol, topShare, Columns } from './impact.js';
 import { TYPES, elTip } from './elements.js';
 import { RCOL, RNAME, Turntable, geneRegions, lights, glowMat, px, fmt, esc } from './anatomy.js';
 
@@ -58,7 +58,7 @@ export class GeneScene {
     this.scene = new THREE.Scene(); this.scene.background = new THREE.Color('#03142a');
     this.camera = new THREE.PerspectiveCamera(36, innerWidth / innerHeight, 0.1, 400);
     lights(this.scene);
-    this.helix = new THREE.Group(); this.methGrp = new THREE.Group(); this.refGrp = new THREE.Group(); this.scene.add(this.helix, this.methGrp, this.refGrp); this.beads = new Beads(this.scene, 160); this.beads.tall = 3.7; this.age = null; this.rna = new Rna(this.scene); this.tfB = new Binders(this.scene, { max: 1, scale: 0.82 }); this.tfB.glow = 1.7; this.tfW = null; this.E = null; this.elSel = null; this.hoverEl = null; this.tr = new Trough(this.scene, 1500); this.I = null; this.sky = new Skyline(this.scene, 1200); this._tp2 = new THREE.Vector3();
+    this.helix = new THREE.Group(); this.methGrp = new THREE.Group(); this.refGrp = new THREE.Group(); this.scene.add(this.helix, this.methGrp, this.refGrp); this.beads = new Beads(this.scene, 160); this.beads.tall = 3.7; this.age = null; this.rna = new Rna(this.scene); this.tfB = new Binders(this.scene, { max: 1, scale: 0.82 }); this.tfB.glow = 1.7; this.tfW = null; this.E = null; this.elSel = null; this.hoverEl = null; this.tr = new Trough(this.scene, 1500); this.I = null; this.sky = new Skyline(this.scene, 2800); this._tp2 = new THREE.Vector3();
     this.t = 0; this.pointer = null; this.hover = -1; this.hoverCpG = -1; this.hoverBend = -1; this.ray = new THREE.Raycaster(); this.ndc = new THREE.Vector2();
     this.L = L; this.Rh = RH; this.turn = new Turntable(); this.camBase = new THREE.Vector3(0, 3, 40);
     // axis of the drawn helix on a fixed grid across the view (a little past both edges): point, tangent, two normals, twist
@@ -130,10 +130,11 @@ export class GeneScene {
   // predicted impact (impact.js): [{ t0, v: highest score of each letter from t0 on }] by place along the gene; null = layer off
   setImpact(I) { this.I = I && I.length ? I : null; this.skyK = ''; this.In = this.I ? I.reduce((a, r) => a + r.v.length, 0) : 0; this.ageT = ''; this.winT = ''; if (!this.I) this.sky.hide(); this.dirty = true; this.trackW = 0; }
   drawImpact() {
-    if (!this.I) return; const D = 0.05, n = Math.ceil(2 * HALF / D), k = `${this.w0}|${this.w1}`; if (k !== this.skyK) { this.skyK = k; const V = new Float32Array(n).fill(-1); for (const r of this.I) { const e = r.t0 + r.v.length; if (e < this.w0 || r.t0 > this.w1) continue; for (let i = Math.max(0, Math.floor(this.w0 - r.t0)); i < r.v.length && r.t0 + i <= this.w1; i++) { const a = Math.max(0, Math.floor((this.xOf(r.t0 + i) + HALF) / D)), b = Math.min(n - 1, Math.max(a, Math.ceil((this.xOf(r.t0 + i + 1) + HALF) / D) - 1)); for (let j = a; j <= b; j++) if (r.v[i] > V[j]) V[j] = r.v[i]; } } this.skyS = []; V.forEach((v, j) => { if (v >= 0) this.skyS.push({ x0: j * D - HALF, x1: (j + 1) * D - HALF, v }); }); }
+    if (!this.I) return; const D = 0.05, n = Math.ceil(2 * HALF / D), k = `${this.w0}|${this.w1}`; if (k !== this.skyK) { this.skyK = k; const V = new Columns(n); for (const r of this.I) { const e = r.t0 + r.v.length; if (e < this.w0 || r.t0 > this.w1) continue; for (let i = Math.max(0, Math.floor(this.w0 - r.t0)); i < r.v.length && r.t0 + i <= this.w1; i++) { const a = Math.max(0, Math.floor((this.xOf(r.t0 + i) + HALF) / D)), b = Math.min(n - 1, Math.max(a, Math.ceil((this.xOf(r.t0 + i + 1) + HALF) / D) - 1)); V.add(a, b, r.v[i]); } } this.skyS = []; V.each((j, v, x) => this.skyS.push({ x0: j * D - HALF, x1: (j + 1) * D - HALF, v, x })); }
     this.sky.begin(); for (const s of [20, 30]) this.sky.line(-HALF, HALF, s, this.fr(), RH + 1.15, 2.6); this.sky.lay(this.skyS, this.fr(), RH + 1.15, 2.6); this.sky.end();
   }
-  impactAt(x) { const s = this.skyS && this.skyS.find((q) => x >= q.x0 && x < q.x1); return s ? s.v : -1; }
+  // the scored letters around a place of the strip, as in its column
+  impactAt(u) { const N = Math.ceil(this.tkCv.clientWidth / 1.5) || 600; let n = 0, s = 0, x = 0; for (const r of this.I || []) for (let i = 0; i < r.v.length; i++) if (Math.abs(this.uOf(r.t0 + i + 0.5) - u) <= 1 / N) { n++; s += r.v[i]; if (r.v[i] > x) x = r.v[i]; } return n ? { n, v: s / n, x } : null; }
   // the frame of the DNA at x: its axis, its direction, and which way is up there
   fr() { const T = this.aT; return this._fr || (this._fr = (x, p, t, u) => { this.B(x, 0, 0, p); const i = cl(Math.round((x - X0) / STEP), 0, NG - 1) * 3; t.set(T[i], T[i + 1], T[i + 2]); u.set(0, 1, 0).addScaledVector(t, -t.y); if (u.lengthSq() > 1e-6) u.normalize(); else u.set(0, 0, 1); }); }
   drawElems() {
@@ -412,6 +413,7 @@ export class GeneScene {
   trackTip(u) {
     const t = this.tOfU(u), W = this.tkCv.clientWidth, r = this.regions[this.regAt(t)], S = this.S; let s = '';
     if (S) { const a = lower(S.t, this.tOfU(cl(u - 3 / W, 0, 1))), b = lower(S.t, this.tOfU(cl(u + 3 / W, 0, 1)) + 1e-6); let m = 0; for (let i = a; i < b; i++) m = Math.max(m, S.d[i]); if (b > a) s = b - a === 1 ? ` · bend of ${m.toFixed(0)}°` : ` · ${(b - a).toLocaleString()} bends here, up to ${m.toFixed(0)}°`; }
+    if (this.I && !this.age) { const q = this.impactAt(u); s = !q ? ' · no scores here' : q.n < 3 ? ` · impact ${q.x.toFixed(1)}, ${topShare(q.x)}` : ` · ${q.n.toLocaleString()} letters, impact up to ${q.x.toFixed(1)}, average ${q.v.toFixed(1)}`; }
     this.tkTip.style.display = 'block'; this.tkTip.style.left = `${u * W}px`; this.tkTip.innerHTML = `<b style="color:${RCOL[r.k]}">${RNAME[r.k]}</b> bp ${(Math.floor(t) + 1).toLocaleString()}${s}`;
   }
   drawTrack() {
@@ -444,8 +446,8 @@ export class GeneScene {
       const A = this.age, st = A.n < W / 14 ? 4 : A.n < W / 6 ? 2.4 : 1.4; for (const pass of [0, 1]) for (let k = 0; k < A.n; k++) { const d = A.chg(k), v = A.lev(k); if (v < 0 || !d === !!pass) continue; const x = this.uOf(A.off[k]) * W, h = d ? base - 3 : 7; c.fillStyle = `#${methColor(v, _mc).getHexString()}`; c.globalAlpha = d ? 1 : 0.75; c.fillRect(x - st / 2, base - 1 - h, st, h); } c.globalAlpha = 1; return;
     }
     if (this.I && !this.age) { // predicted impact: the highest score in each step, for the letters that have one
-      const w = 1.5, N = Math.ceil(W / w), T = new Float32Array(N).fill(-1); for (const r of this.I) for (let i = 0; i < r.v.length; i++) { const k = Math.max(0, Math.min(N - 1, Math.floor(this.uOf(r.t0 + i + 0.5) * N))); if (r.v[i] > T[k]) T[k] = r.v[i]; }
-      for (let k = 0; k < N; k++) if (T[k] >= 0) { const h = 1.5 + (base - 7) * Math.min(1, T[k] / 45); c.fillStyle = impCol(T[k]); c.fillRect(k * w, base - 1 - h, w, h); } return;
+      const w = 1.5, N = Math.ceil(W / w), T = new Columns(N); for (const r of this.I) for (let i = 0; i < r.v.length; i++) { const k = Math.max(0, Math.min(N - 1, Math.floor(this.uOf(r.t0 + i + 0.5) * N))); T.add(k, k, r.v[i]); }
+      const H = (q) => 1.5 + (base - 7) * Math.min(1, q / 50); T.each((k, v, x) => { const h = H(v), y = H(x); c.fillStyle = impCol(x); c.globalAlpha = 0.3; c.fillRect(k * w, base - 1 - y, w, y - h); c.globalAlpha = 1; c.fillStyle = impCol(v); c.fillRect(k * w, base - 1 - h, w, h); }); return;
     }
     const S = this.S; if (!S) return; const N = Math.round(W * dpr), M = new Float32Array(N); for (let i = 0; i < S.n; i++) { const k = Math.min(N - 1, Math.floor(this.uOf(S.t[i]) * N)); if (S.d[i] > M[k]) M[k] = S.d[i]; }
     const wide = S.n < W / 5 ? 1.6 : 1 / dpr; for (let k = 0; k < N; k++) if (M[k]) { const h = 5 + (M[k] - 25) / 25 * (base - 7); c.fillStyle = bendCss(M[k], S.n > W * 2 ? 0.85 : 1); c.fillRect(k / dpr, base - 1 - h, wide, h); }

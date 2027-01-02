@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { Beads } from './beads.js';
 import { Trough, spans } from './elscene.js';
 import { Skyline } from './impactscene.js';
+import { Columns } from './impact.js';
 import { TYPES, elName } from './elements.js';
 
 export const RCOL = { promoter: '#5ee08a', utr5: '#9fd8ff', cds: '#3fa0ff', utr3: '#9fd8ff', body: '#c58bff', terminator: '#ff6b6b' };
@@ -105,7 +106,7 @@ export class ExonScene {
     this.scene = new THREE.Scene(); this.scene.background = new THREE.Color('#03142a');
     this.camera = new THREE.PerspectiveCamera(36, innerWidth / innerHeight, 0.1, 400);
     lights(this.scene);
-    this.root = new THREE.Group(); this.scene.add(this.root); this.beads = new Beads(this.scene, 160); this.beads.tall = 5.2; this.tr = new Trough(this.scene, 1200); this.sky = new Skyline(this.scene, 2400); this.E = null; this.elSel = null; this.hoverEl = null; this.I = null; this.age = null; this.hoverAge = -1;
+    this.root = new THREE.Group(); this.scene.add(this.root); this.beads = new Beads(this.scene, 160); this.beads.tall = 5.2; this.tr = new Trough(this.scene, 1200); this.sky = new Skyline(this.scene, 5000); this.E = null; this.elSel = null; this.hoverEl = null; this.I = null; this.age = null; this.hoverAge = -1;
     this.t = 0; this.pointer = null; this.hover = -1; this.sel = -1; this.splice = 0; this.spliceT = 0; this.pan = 0; this.panT = 0;
     this.turn = new Turntable(); this.camBase = new THREE.Vector3(0, 3, 40);
     this.ray = new THREE.Raycaster(); this.ndc = new THREE.Vector2();
@@ -182,13 +183,13 @@ export class ExonScene {
   // regulatory elements (elements.js) under the DNA, and the predicted impact (impact.js) above the exons. Places as above
   setElems(E) { this.E = E && E.length ? E : null; this.hoverEl = null; if (!this.E) this.tr.hide(); }
   selElem(e) { this.elSel = e; }
-  // L: [place, highest score of that letter, …]. Kept as columns along each exon, the highest score in each
-  setImpact(L) { this.I = null; if (!L || !L.length || !this.parts) { this.sky.hide(); return; } const C = this.parts.map((q) => new Float32Array(Math.max(3, Math.min(400, Math.round(q.gw * 14), q.e.len))).fill(-1)); for (let i = 0; i < L.length; i += 2) { const q = Math.floor(L[i]); if (q & 1) continue; const c = C[q >> 1]; if (!c) continue; const k = Math.min(c.length - 1, Math.floor((L[i] - q) * c.length)); if (L[i + 1] > c[k]) c[k] = L[i + 1]; } this.I = C; }
+  // L: [place, highest score of that letter, …]. Kept as columns along each exon
+  setImpact(L) { this.I = null; if (!L || !L.length || !this.parts) { this.sky.hide(); return; } const C = this.parts.map((q) => new Columns(Math.max(3, Math.min(400, Math.round(q.gw * 14), q.e.len)))); for (let i = 0; i < L.length; i += 2) { const q = Math.floor(L[i]); if (q & 1) continue; const c = C[q >> 1]; if (!c) continue; const k = Math.min(c.n - 1, Math.floor((L[i] - q) * c.n)); c.add(k, k, L[i + 1]); } this.I = C; }
   placeX(o) { const p = Math.min(this.parts.length * 2 - 2, Math.floor(o)), f = Math.min(1, o - p), q = this.parts[p >> 1]; if (!q) return null; return p & 1 ? (q.arc ? q.arc.position.x + f * q.arc.scale.x : null) : q.grp.position.x + (f - 0.5) * (q.wNow || 0); }
   stepLayers(vis, spliced) {
     if (!this.E && !this.I) return; const fr = (x, p, t, u) => { p.set(x, 0, 0); t.set(1, 0, 0); u.set(0, 1, 0); }, R = this.total / 2 + 3; let lo = Infinity, hi = -Infinity; for (let i = 0; i <= 160; i++) { const x = (i / 80 - 1) * R; if (vis(x) > 0.4) { lo = Math.min(lo, x); hi = Math.max(hi, x); } }
     this.spansL = []; if (this.E) { this.tr.begin(); if (!spliced && hi > lo) for (const s of spans(this.E, (q) => [this.placeX(q.t0), this.placeX(q.t1)], lo, hi, 0.22, this.elSel)) { const a = Math.max(lo, s.a), b = Math.min(hi, s.b); if (b <= a) continue; this.tr.add(s.q.e, a, b, fr, { rad: 1.25, half: 0.9, tilt: 0.3, step: 1, hot: !!this.elSel && s.q.e.acc === this.elSel.acc }); this.spansL.push([a, b, s.q.e]); } this.tr.end(this.t); }
-    if (this.I) { this.sky.begin(); this.I.forEach((c, i) => { const q = this.parts[i], x0 = q.grp.position.x - q.wNow * 0.49, w = q.wNow * 0.98 / c.length; if (x0 + q.wNow < lo || x0 > hi) return; const S = []; for (let k = 0; k < c.length; k++) if (c[k] >= 0 && x0 + k * w >= lo && x0 + (k + 1) * w <= hi) S.push({ x0: x0 + k * w, x1: x0 + (k + 1) * w, v: c[k] }); this.sky.lay(S, fr, 1.05, 2.4); for (const s of [20, 30]) this.sky.line(Math.max(lo, x0), Math.min(hi, x0 + q.wNow * 0.98), s, fr, 1.05, 2.4, 99); }); this.sky.end(); }
+    if (this.I) { this.sky.begin(); this.I.forEach((c, i) => { const q = this.parts[i], x0 = q.grp.position.x - q.wNow * 0.49, w = q.wNow * 0.98 / c.n; if (x0 + q.wNow < lo || x0 > hi) return; const S = []; c.each((k, v, x) => { if (x0 + k * w >= lo && x0 + (k + 1) * w <= hi) S.push({ x0: x0 + k * w, x1: x0 + (k + 1) * w, v, x }); }); this.sky.lay(S, fr, 1.05, 2.4); for (const s of [20, 30]) this.sky.line(Math.max(lo, x0), Math.min(hi, x0 + q.wNow * 0.98), s, fr, 1.05, 2.4, 99); }); this.sky.end(); }
   }
   elAt(x, y) { if (!this.spansL || !this.spansL.length || !this.E) return null; const a = this._ea || (this._ea = new THREE.Vector3()); let b = null, bd = 9; for (const [x0, x1, e] of this.spansL) { const [p, q] = px(a.set(x0, -1.1, 0), this.camera), [r] = px(a.set(x1, -1.1, 0), this.camera), [, t] = px(a.set((x0 + x1) / 2, -0.75, 0), this.camera), [, z] = px(a.set((x0 + x1) / 2, -1.45, 0), this.camera); if (y < t || y > z) continue; const d = x < p ? p - x : x > r ? x - r : 0; if (d < bd) { bd = d; b = e; } } return b; }
   stepAge(vis) {
