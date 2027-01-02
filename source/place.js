@@ -2,6 +2,7 @@
 import { esc } from './anatomy.js';
 import { tfIn, tfTab, tfTable, FAM } from './tf.js';
 import { enhAll } from './enhancers.js';
+import { elIn, elRow, elPlace, elName, TYPES } from './elements.js';
 import { atlasIn, CELLS } from './atlas.js';
 import { ageFile, cgName, rampCss } from './ageing.js';
 import { mutsOf, mutCounts, GROUP } from './mutation.js';
@@ -56,7 +57,7 @@ export const placeTitle = (X, q) => `chr${q.c === 24 ? 'M' : X.CHR[q.c]}:${n0(q.
 const NAMED = 24; // genes shown by name on the card
 export async function bestKnown(X, c, L) { const n = await mutCounts(c), v = (i) => n(i - X.chrFirst[c]); return L.slice().sort((x, y) => v(y) - v(x) || (X.G[y][6] === 'pc') - (X.G[x][6] === 'pc') || (X.G[x][13] & 2) - (X.G[y][13] & 2) || x - y).slice(0, NAMED).sort((x, y) => x - y); }
 export const geneChips = (X, L) => L.map((i) => `<button type="button" data-g="${i}" style="--c:${X.color(i)}" title="${esc(X.G[i][8] || '')}">${esc(X.G[i][0])}</button>`).join('');
-const KIND = { place: 'Region', band: 'Chromosome band', rs: 'Variant', cg: 'CpG', gap: 'DNA without a gene' };
+const KIND = { place: 'Region', band: 'Chromosome band', rs: 'Variant', cg: 'CpG', gap: 'DNA without a gene', el: 'Regulatory element' };
 const sup = (n) => String(n).replace(/\d/g, (d) => '⁰¹²³⁴⁵⁶⁷⁸⁹'[d]);
 const CLIN = [[1, 'pathogenic or likely pathogenic'], [2, 'uncertain'], [4, 'conflicting'], [8, 'benign or likely benign'], [16, 'something else, such as drug response, risk factor or no class given']];
 function variantHTML(q) {
@@ -71,28 +72,29 @@ export const linksHTML = (X, q) => {
   return `<div class="links">${L.map(([u, t]) => `<a href="${u}" target="_blank" rel="noopener">${t}</a>`).join('')}</div>`;
 };
 export function placeCard(X, q, { whole }) {
-  const n = q.b - q.a + 1, one = n === 1, g = genesIn(X, q.c, q.a, q.b), beside = g.length ? null : genesBeside(X, q.c, q.a, q.b), T = placeTitle(X, q), name = q.kind === 'rs' ? `rs${q.rs.n}` : q.kind === 'cg' ? cgName(q.cg) : q.kind === 'band' ? q.name : '', col = (i) => X.color(i);
+  const n = q.b - q.a + 1, one = n === 1, g = genesIn(X, q.c, q.a, q.b), beside = g.length ? null : genesBeside(X, q.c, q.a, q.b), T = placeTitle(X, q), name = q.kind === 'rs' ? `rs${q.rs.n}` : q.kind === 'cg' ? cgName(q.cg) : q.kind === 'band' ? q.name : q.el ? elName(q.el) : '', col = (i) => X.color(i);
   const rank = (i) => { const r = X.G[i]; return (r[10] ? 6 : 0) + (r[6] === 'pc' ? 3 : 0) + (r[11] ? 1 : 0) - (r[13] & 2 ? 4 : 0); }, best = g.slice().sort((x, y) => rank(y) - rank(x) || x - y).slice(0, NAMED).sort((x, y) => x - y);
   return `<button class="x" aria-label="Close">×</button><div class="kicker" style="--c:#ffd27a"><i></i>In focus · ${one && q.kind === 'place' ? 'Position' : KIND[q.kind]}</div>
     <h2 class="plh">${esc(name || T)}</h2><p class="fullname">${name ? `<span class="mono">${T}</span> · ` : ''}${one ? 'one letter' : size(n)}${bandsOf(X, q.c, q.a, q.b) && q.kind !== 'band' ? ` · band ${bandsOf(X, q.c, q.a, q.b)}` : ''} · GRCh38</p>
-    ${q.rs ? variantHTML(q) : ''}
+    ${q.rs ? variantHTML(q) : ''}${q.el ? elPlace(q.el, `chr${X.CHR[q.c]}`) : ''}
     <section class="sec"><h3>${g.length ? (one ? 'It lies in' : `${pl(g.length, 'gene')} here`) : 'No gene here'}</h3>
       ${g.length ? `<div class="plg here">${geneChips(X, best)}</div>${g.length > best.length ? `<p class="mnote">Shown: the ${best.length} with the most known disease mutations.${n <= MOST ? ` The download lists all ${n0(g.length)}.` : ''}</p>` : ''}`
     : `<p class="summary">${beside.some((i) => i >= 0) ? 'Nearest genes:' : ''}</p><div class="plg">${beside.map((i, k) => (i < 0 ? '' : `<button type="button" data-g="${i}" style="--c:${col(i)}">${k ? '' : '← '}${esc(X.G[i][0])} <small>${(k ? X.G[i][3] - q.b : q.a - X.G[i][4]) < 2 ? 'next to it' : size((k ? X.G[i][3] - q.b : q.a - X.G[i][4]) - 1)}</small>${k ? ' →' : ''}</button>`)).join('')}</div>${n > 18000 && !whole ? `<button class="plbtn" type="button" data-do="scale">Draw it to scale ›</button>` : ''}`}</section>
-    <section class="sec plfacts"><h3>${one ? 'On this letter' : 'Known about this DNA'}</h3>${n > MOST ? `<p class="summary">Too long to read at once: enhancers, factors, CpGs and mutations are counted up to ${MOST / 1e6} Mb.</p>` : n > AUTO ? '<button class="plbtn" type="button" data-do="count">Count enhancers, factors, CpGs and mutations ›</button>' : ['enh', 'tf', 'cpg', 'arr', 'mut', 'let'].map((k) => `<div class="plrow" data-k="${k}"><b>…</b><span>${ROW[k]}</span></div>`).join('')}</section>
+    <section class="sec plfacts"><h3>${one ? 'On this letter' : 'Known about this DNA'}</h3>${n > MOST ? `<p class="summary">Too long to read at once: regulatory elements, factors, CpGs and mutations are counted up to ${MOST / 1e6} Mb.</p>` : n > AUTO ? '<button class="plbtn" type="button" data-do="count">Count regulatory elements, factors, CpGs and mutations ›</button>' : rowsHTML()}</section>
     <div class="plopen"></div>
     ${n <= MOST ? '<section class="sec dlbox"></section>' : ''}
     ${linksHTML(X, q)}
-    <p class="source">Genes: GENCODE 50. Enhancers: ENCODE registry V4, links predicted by ENCODE-rE2G. Factors: UniBind 2021. CpGs: Human Methylation Atlas; Hannum 2013 and GTEx for ageing. Mutations: ClinVar, 21 Dec 2026.${q.rs && q.rs.gwas ? ' Trait results: NHGRI-EBI GWAS Catalog, December 2026.' : ''}</p>`;
+    <p class="source">Genes: GENCODE 50. Regulatory elements: ENCODE registry V4, links to genes predicted by ENCODE-rE2G. Factors: UniBind 2021. CpGs: Human Methylation Atlas; Hannum 2013 and GTEx for ageing. Mutations: ClinVar, 21 Dec 2026.${q.rs && q.rs.gwas ? ' Trait results: NHGRI-EBI GWAS Catalog, December 2026.' : ''}</p>`;
 }
 export const change = (v) => (v.del === 1 && v.alt.length === 1 ? `${v.ref}→${v.alt}` : !v.alt ? `−${v.del}` : !v.del ? `+${v.alt.length}` : `${v.del}→${v.alt.length}`); // letters of the + strand
-const ROW = { enh: 'Enhancers', tf: 'Transcription factors', cpg: 'CpGs, sequenced', arr: 'CpGs on the arrays', mut: 'Disease mutations', let: 'Letters' };
-export const rowsHTML = () => ['enh', 'tf', 'cpg', 'arr', 'mut', 'let'].map((k) => `<div class="plrow" data-k="${k}"><b>…</b><span>${ROW[k]}</span></div>`).join('');
+const ROW = { el: 'Regulatory elements', enh: 'Enhancers', tf: 'Transcription factors', cpg: 'CpGs, sequenced', arr: 'CpGs on the arrays', mut: 'Disease mutations', let: 'Letters' };
+export const rowsHTML = () => ['el', 'enh', 'tf', 'cpg', 'arr', 'mut', 'let'].map((k) => `<div class="plrow" data-k="${k}"><b>…</b><span>${ROW[k]}</span></div>`).join('');
 // reads everything about the stretch and hands each part over as it comes: put(key, count, html)
 export function readPlace(X, q, put) {
   const { c, a, b } = q, n = b - a + 1, one = n === 1, genes = genesIn(X, c, a, b), bad = (k) => (e) => { console.warn(e); put(k, null, 'could not be loaded'); };
   const gb = (i, t = '', d = '') => `<button type="button" class="gl" data-g="${i}"${d}>${esc(X.G[i][0])}${t}</button>`;
   const jobs = [
+    (c === 24 ? Promise.resolve([]) : elIn(c, a, b)).then((L) => put('el', L.length, L.length && L.length <= 6 && !q.el ? `${L.length === 1 ? 'Regulatory element' : 'Regulatory elements'}<small>${L.map((e) => `<button type="button" class="gl" data-el="${e.s}-${e.e}" style="color:${TYPES[e.t].col}">${elName(e)}</button>`).join(' ')}</small>` : elRow(L))).catch(bad('el')),
     enhAll(c, a, b).then((L) => { const T = new Map(); L.forEach((e) => e.L.forEach((l) => T.set(l.g, Math.max(T.get(l.g) || 0, l.n)))); const top = [...T].sort((x, y) => y[1] - x[1]).slice(0, 5), acc = (g) => { const e = L.filter((z) => z.L.some((l) => l.g === g)).sort((x, y) => y.L.find((l) => l.g === g).n - x.L.find((l) => l.g === g).n)[0]; return e ? e.acc : ''; };
       put('enh', L.length, !L.length ? 'Enhancers' : `${L.length === 1 ? 'Enhancer' : 'Enhancers'}${T.size ? `<small>${L.some((e) => !e.L.length) ? `${n0(L.filter((e) => e.L.length).length)} with a predicted gene: ` : 'predicted to act on '}${top.map(([g]) => gb(g, '', ` data-acc="${acc(g)}"`)).join(' ')}${T.size > top.length ? ` and ${pl(T.size - top.length, 'other gene')}` : ''}</small>` : L.length ? '<small>no gene predicted</small>' : ''}`); }).catch(bad('enh')),
     tfIn(c, a, b).then((L) => { const D = tfTab(), M = new Map(); L.forEach((v) => { const m = M.get(v.t); if (!m) M.set(v.t, [1, v.n]); else { m[0]++; m[1] = Math.max(m[1], v.n); } }); const top = [...M].sort((x, y) => y[1][1] - x[1][1] || y[1][0] - x[1][0]).slice(0, 6);

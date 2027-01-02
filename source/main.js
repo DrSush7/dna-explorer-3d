@@ -25,6 +25,8 @@ import { MutBar, mutsOf, siteOf, applyMut, mutPiece, markLabel, describe, mutCar
 import { buildPiece, pieceRange, unpackIntrons, unpackGene, residue, pieceName, INTR, HEAD, TAIL, AA_COL, AA_NAME } from './piecedata.js';
 import { EnhBar, enhTable, enhOf, enhIn, enhCard, enhTfHTML, enhMethHTML } from './enhancers.js';
 import { EnhScene } from './enhscene.js';
+import { elFiles, elIn, within, elem, elCard, elOne, elLegend, elTip, silent } from './elements.js';
+import { tiles, bed, tileLod, isTile } from './elscene.js';
 import { AtomScene, BASE_NAME, PURINE, ELEM, AA_FULL, hbonds } from './atoms.js';
 import { lettersOf, anyLetters, unknownIn, ALL } from './letters.js';
 import { FREE, stretchAt, freePiece, freeReady, nearestKnown } from './freedna.js';
@@ -593,7 +595,7 @@ function buildChunk(ci) {
   scene.add(group);
   const chunk = { ci, group, sleeve, ranges, bb: bbMesh, band, ctr: axisAt(s0 + CHUNK / 2, new THREE.Vector3()), lod: 0 };
   chunk.half = Math.max(axisAt(s0, new THREE.Vector3()).distanceTo(chunk.ctr), axisAt(s1, new THREE.Vector3()).distanceTo(chunk.ctr));
-  chunks.set(ci, chunk); setLod(chunk);
+  chunks.set(ci, chunk); setLod(chunk); if (showEl) layTiles(chunk);
   for (const gi of tourSet) if (ranges.has(gi) && gi !== selected) tint(gi, restTint(gi));
   if (selected >= 0 && ranges.has(selected)) tint(selected, selTint(selected, 1.75));
   if (hovered >= 0 && ranges.has(hovered) && hovered !== selected) tint(hovered, selTint(hovered, 1.6));
@@ -604,11 +606,11 @@ function buildChunk(ci) {
 const LOD = [[cylGeo, sphGeo], [cylFar, sphMid], [cylFar, sphFar]];
 function setLod(ch) {
   const m = ch.group.userData.lod; if (!m) return; const d = ch.ctr.distanceTo(camera.position) - ch.half, n = d < 34 ? 0 : d < 105 ? 1 : 2;
-  if (n !== ch.lod) { ch.lod = n; m[0].geometry = LOD[n][0]; m[1].geometry = LOD[n][1]; }
+  if (n !== ch.lod) { ch.lod = n; m[0].geometry = LOD[n][0]; m[1].geometry = LOD[n][1]; if (ch.tiles) tileLod(ch.tiles, n > 0); }
 }
 function disposeChunk(ch) {
   scene.remove(ch.group);
-  ch.group.traverse((o) => { if (o.geometry && !SHARED.has(o.geometry) && o.geometry !== ringGeo && o.geometry !== lolliStalkGeo && o.geometry !== lolliBallGeo) o.geometry.dispose(); if (o.isInstancedMesh) o.dispose(); });
+  ch.group.traverse((o) => { if (o.geometry && !SHARED.has(o.geometry) && o.geometry !== ringGeo && o.geometry !== lolliStalkGeo && o.geometry !== lolliBallGeo && !isTile(o.geometry)) o.geometry.dispose(); if (o.isInstancedMesh) o.dispose(); });
   chunks.delete(ch.ci);
 }
 function disposeAll() { [...chunks.values()].forEach(disposeChunk); refreshPick(); }
@@ -695,6 +697,34 @@ function csShard(c) {
     if (showChrom) { for (const ch of [...chunks.values()]) if (ch.ci * CHUNK < chrEnd[c] && (ch.ci + 1) * CHUNK > chrStart[c]) disposeChunk(ch); refreshPick(); }
   });
   return null;
+}
+// ENCODE's regulatory elements (elements.js) as stripes in the wide groove, a lane for each type
+let showEl = false; const elOff = new Set(), EL_MID = (GROOVE + TAU) / 2;
+const grooveAt = (x, off, p, along, out) => { frameAt(x); const th = TAU * x / PITCH + EL_MID + off, c = Math.cos(th), s = Math.sin(th), w = TAU / PITCH * R; out.copy(FN).multiplyScalar(c).addScaledVector(FB, s); along.copy(FT).addScaledVector(FN, -s * w).addScaledVector(FB, c * w).normalize(); p.copy(FA).addScaledVector(out, R); };
+async function layTiles(ch) {
+  const s0 = ch.ci * CHUNK, s1 = s0 + CHUNK, tok = ch.tok = {}; try {
+    const L = [], B = []; for (let c = 0; c < 24; c++) {
+      if (isNaN(chrStart[c])) continue; const a = Math.max(s0, chrStart[c]), b = Math.min(s1, chrEnd[c]); if (b - a < 0.01) continue; const lo = Math.max(1, Math.floor(sToBp(c, a))), hi = Math.min(CHROMS ? CHROMS[c].len : 3e8, Math.ceil(sToBp(c, b)));
+      B.push([a, b]); const F = await elFiles(c, lo, hi); if (ch.tok !== tok) return; within(F, lo, hi, (f, i) => { const k = f.kind[i], out = elOff.has(k & 7); if (out && (k < 8 || elOff.has(8))) return; const e = elem(f, i); e.c = c; const x = bpToS(c, (e.s + e.e) / 2); if (x >= s0 && x < s1) L.push({ e, x, w: bpToS(c, e.e + 1) - bpToS(c, e.s), only: out ? 8 : elOff.has(8) ? 0 : -1 }); });
+    }
+    if (ch.tok !== tok || chunks.get(ch.ci) !== ch || !showEl) return; dropTiles(ch); if (B.length) { ch.bed = bed(B, grooveAt); ch.group.add(ch.bed); } if (!L.length) return; ch.tiles = tiles(L, grooveAt); tileLod(ch.tiles, ch.lod > 0); ch.group.add(ch.tiles);
+  } catch (e) { console.warn(e); if (showEl && !layTiles.said) { layTiles.said = true; say('The regulatory elements could not be loaded. Check your connection'); } }
+}
+function dropTiles(ch) { if (ch.bed) { ch.group.remove(ch.bed); ch.bed.geometry.dispose(); ch.bed = null; } if (ch.tiles) { ch.group.remove(ch.tiles); ch.tiles.dispose(); ch.tiles = null; } }
+function tilesAll() { for (const ch of chunks.values()) { ch.tok = null; if (showEl) layTiles(ch); else dropTiles(ch); } hoverTile = null; }
+function setEl(on) { showEl = on; layTiles.said = false; const t = document.getElementById('eltog'), l = document.getElementById('elleg'); if (t) { t.checked = on; l.hidden = !on; } tilesAll(); }
+// the stripe under the pointer, if nothing lies in front of it
+let hoverTile = null; const _tp = new THREE.Vector3();
+function tileAt(x, y, front = Infinity) {
+  if (!showEl) return null; camera.updateMatrixWorld(); let best = null, bd = 1e9; const C = camera.position, W = innerWidth, H = innerHeight;
+  for (const ch of chunks.values()) { if (!ch.tiles || ch.lod > 1) continue; const { P, E } = ch.tiles.userData; for (let i = 0; i < E.length; i++) {
+    const o = i * 6, dx = C.x - P[o], dy = C.y - P[o + 1], dz = C.z - P[o + 2], d = Math.hypot(dx, dy, dz); if (d > 75 || d > front + 0.4 || (dx * P[o + 3] + dy * P[o + 4] + dz * P[o + 5]) / d < 0.08) continue;
+    _tp.set(P[o], P[o + 1], P[o + 2]).project(camera); if (_tp.z > 1) continue; const q = Math.hypot((_tp.x * 0.5 + 0.5) * W - x, (-_tp.y * 0.5 + 0.5) * H - y); if (q > Math.max(6, Math.min(16, 170 / d))) continue; const k = q + d * 0.8; if (k < bd) { bd = k; best = E[i]; } } }
+  return best;
+}
+function overStrand(x, y) {
+  const p = pickAll(x, y), e = tileAt(x, y, p ? p.d : Infinity), tip = document.getElementById('tip'); if (e) { if (hoverTile !== e) { setHover(-1); nucLens.hide(); hoverTile = e; tip.innerHTML = elTip(e, 'click to see what is known there'); } tip.style.display = 'block'; renderer.domElement.style.cursor = 'pointer'; return; }
+  if (hoverTile) { hoverTile = null; tip.style.display = 'none'; renderer.domElement.style.cursor = 'grab'; } setHover(p ? p.gi : -1, p);
 }
 // colour of the strand stretch [bp0, bp1): the states in it blended by how much of it they cover (quiescent = no glow)
 function csColor(D, bp0, bp1, out) {
@@ -983,7 +1013,7 @@ function pickAll(x, y) {
   for (const ch of chunks.values()) { if (ch.sleeve) meshes.push(ch.sleeve); if (ch.bb) meshes.push(ch.bb); if (ch.band) meshes.push(ch.band); }
   const H = ray.intersectObjects(meshes, false); let h = H[0];
   if (h && h.object.geometry.getAttribute('aB')) { // a see-through band: a gene just behind it wins
-    const g = H.find((x) => x.object.userData.faceGene && x.distance < h.distance + 9); if (g) h = g; else { const s = h.object.geometry.getAttribute('aB').getX(h.face.a), ci = h.object.userData.ci, [n0, n1] = sWindow(); if (ci >= n0 && ci <= n1) return { gi: -1, s, far: false, gap: gapAt(s) }; return { gi: -1, s, far: true }; }
+    const g = H.find((x) => x.object.userData.faceGene && x.distance < h.distance + 9), bb = H.find((x) => !x.object.geometry.getAttribute('aB')); if (g) h = g; else { const d = bb ? bb.distance : Infinity; const s = h.object.geometry.getAttribute('aB').getX(h.face.a), ci = h.object.userData.ci, [n0, n1] = sWindow(); if (ci >= n0 && ci <= n1) return { gi: -1, s, far: false, gap: gapAt(s), d }; return { gi: -1, s, far: true, d }; }
   }
   if (!h) return level === 3 ? nearFarStrand(x, y) : null;
   const ci = h.object.userData.ci, [need0, need1] = sWindow(), far = ci < need0 || ci > need1;
@@ -993,7 +1023,7 @@ function pickAll(x, y) {
     let bd = Infinity;
     for (let x = ci * CHUNK; x <= ci * CHUNK + CHUNK; x += 0.5) { const d = axisAt(x, _v).distanceToSquared(h.point); if (d < bd) { bd = d; s = x; } }
   }
-  return { gi, s, far };
+  return { gi, s, far, d: h.distance };
 }
 function nearFarStrand(x, y) {
   const [n0, n1] = sWindow(), kpx = innerHeight / 2 / Math.tan(camera.fov * Math.PI / 360); let bd = Infinity, bs = NaN; camera.updateMatrixWorld();
@@ -1173,8 +1203,8 @@ el.addEventListener('pointerup', (e) => {
     drag = null; el.style.cursor = 'grab'; return;
   }
   if (drag && drag.moved < 6) {
-    const p = pickAll(e.clientX, e.clientY);
-    if (p && p.far) jumpTo(p.gi >= 0 ? gPos[p.gi] : p.s);
+    const p = pickAll(e.clientX, e.clientY), t = tileAt(e.clientX, e.clientY, p ? p.d : Infinity);
+    if (t) goPlace({ c: t.c, a: t.s, b: t.e, kind: 'el', el: t }); else if (p && p.far) jumpTo(p.gi >= 0 ? gPos[p.gi] : p.s);
     else if (p && p.gi >= 0) goGene(p.gi);
     else if (p && p.gap) goPlace({ c: p.gap.c, a: p.gap.a, b: p.gap.b, kind: 'gap' });
   }
@@ -1182,7 +1212,7 @@ el.addEventListener('pointerup', (e) => {
   drag = null; el.style.cursor = hovered >= 0 ? 'pointer' : 'grab';
 });
 el.addEventListener('pointercancel', () => { if (level === 2 && chromS) chromS.release(); const T = turnable(); if (T) T.release(false); rotA = rotB = 0; drag = null; });
-el.addEventListener('pointerleave', () => { if (level !== 3) { const S = activeScene(); if (S) S.setPointer(null); return; } if (!drag) setHover(-1); });
+el.addEventListener('pointerleave', () => { if (level !== 3) { const S = activeScene(); if (S) S.setPointer(null); return; } if (!drag) { if (hoverTile) { hoverTile = null; document.getElementById('tip').style.display = 'none'; } setHover(-1); } });
 window.addEventListener('wheel', (e) => {
   if (e.target.closest && e.target.closest('.glass')) return;
   e.preventDefault(); dismissIntro();
@@ -1510,10 +1540,14 @@ function buildLens() {
     <div id="lensnav"><span id="lenscount"></span><button id="lprev" title="Previous gene in lens">‹ prev</button><button id="lnext" title="Next gene in lens">next ›</button></div>
     <label class="mtoggle"><input type="checkbox" id="methtog" checked> <span>Epigenetic-clock CpG sites</span><i class="lp up"></i><i class="lp dn"></i></label>
     <label class="mtoggle ctoggle"><input type="checkbox" id="chromtog"> <span>Histone marks (chromatin states)</span></label>
-    <div id="chromleg" hidden>${CS_GROUPS.map((g) => `<div><i style="background:${g.c}"></i><span>${esc(g.n)}</span><em>${esc(g.m)}</em></div>`).join('')}<p>Roadmap Epigenomics chromatin states from five histone marks in GM12878 blood cells (the cell line of the fold), lifted to hg38. Unmarked (quiescent) DNA has no glow. One cell type: other tissues differ.</p></div>`;
+    <div id="chromleg" hidden>${CS_GROUPS.map((g) => `<div><i style="background:${g.c}"></i><span>${esc(g.n)}</span><em>${esc(g.m)}</em></div>`).join('')}<p>Roadmap Epigenomics chromatin states from five histone marks in GM12878 blood cells (the cell line of the fold), lifted to hg38. Unmarked (quiescent) DNA has no glow. One cell type: other tissues differ.</p></div>
+    <label class="mtoggle ctoggle etoggle"><input type="checkbox" id="eltog"> <span>Regulatory elements (ENCODE)</span></label>
+    <div id="elleg" hidden>${elLegend(elOff)}</div>`;
   document.getElementById('lens').onchange = (e) => setLens(+e.target.value);
   document.getElementById('methtog').onchange = (e) => { showMeth = e.target.checked; disposeAll(); };
   document.getElementById('chromtog').onchange = (e) => { showChrom = e.target.checked; document.getElementById('chromleg').hidden = !showChrom; disposeAll(); };
+  document.getElementById('eltog').onchange = (e) => setEl(e.target.checked);
+  document.getElementById('elleg').onclick = (e) => { const b = e.target.closest('[data-t]'); if (!b) return; const t = +b.dataset.t; if (elOff.has(t)) elOff.delete(t); else elOff.add(t); b.setAttribute('aria-pressed', String(!elOff.has(t))); tilesAll(); };
   document.getElementById('lprev').onclick = () => lensStep(-1);
   document.getElementById('lnext').onclick = () => lensStep(1);
 }
@@ -2267,9 +2301,10 @@ function openPlace() {
   card.innerHTML = placeCard(X, q, { whole: WHOLE }); card.classList.add('open'); card.scrollTop = 0; card.querySelector('.x').onclick = closeCard;
   const open = (fn) => { placeFrom = -1; fn(); }, wire = (box) => {
     box.querySelectorAll('[data-g]').forEach((b) => (b.onclick = () => { const gi = +b.dataset.g; placeFrom = gi; if (b.dataset.mut) goMut(gi, +b.dataset.mut, true); else if (b.dataset.acc != null) goEnh(gi, { acc: b.dataset.acc }); else goGene(gi); }));
+    box.querySelectorAll('[data-el]').forEach((b) => (b.onclick = async () => { const [s, e] = b.dataset.el.split('-').map(Number), E = (await elIn(q.c, s, e)).find((x) => x.s === s); if (E) goPlace({ c: q.c, a: s, b: e, kind: 'el', el: E }); }));
     box.querySelectorAll('[data-cg]').forEach((b) => (b.onclick = async () => { const p = +b.dataset.cg, s = await spotOf(X, q.c, p); if (!s && ALL) { mutBar.on = false; tfBar.on = false; stemBar.on = false; ageBar.on = true; ageBar.paint(); ageWant = { gi: FREE, pos: p }; waitOn(b, goFree(q.c, p)); return; } if (!s) { say('This CpG lies outside the genes drawn here'); return; } placeFrom = s.gi; goAge(s.gi, p); }));
   }, spot = (s, p) => { placeFrom = s.gi; if (s.part) goPart(s.gi, s.part, s.at); else goPiece(s.gi, s.p, s.at); };
-  wire(card);
+  wire(card); if (q.el) elFill(card.querySelector('.elsec'), q.c, q.el, here);
   const read = () => readPlace(X, q, (k, num, html, L) => {
     if (!here()) return; const r = card.querySelector(`.plrow[data-k="${k}"]`); if (!r) return; r.classList.toggle('no', !num); r.innerHTML = `<b>${num == null ? '–' : num.toLocaleString('en-US')}</b><span>${html}</span>`; wire(r);
     if (k === 'mut' && q.rs && L) { const S = L.filter((m) => m.v.pos === q.a && m.v.del === 1 && m.v.alt.length === 1), o = card.querySelector('.plopen'); if (S.length) { o.insertAdjacentHTML('afterbegin', S.map((m) => `<button class="plbtn hot" type="button" data-g="${m.genes[0]}" data-mut="${m.v.id}">Make this change: ${change(m.v)}${m.v.dis[0] ? ` <small>${esc(m.v.dis[0])}</small>` : ''} ›</button>`).join('')); wire(o); } }
@@ -2283,7 +2318,7 @@ function openPlace() {
     const [u] = await unknownIn(q.c, at, at); if (!here()) return; if (!u) { add('Read the letters here ›', (b) => waitOn(b, goFree(q.c, at))); return; }
     const k = nearestKnown(X, q.c, at, u); o.insertAdjacentHTML('beforeend', `<p class="summary">GRCh38 doesn’t know the letters here: ${u[1] === u[0] ? 'one is missing' : `a gap of ${fmt(u[1] - u[0] + 1)}, ${u[0].toLocaleString('en-US')}–${u[1].toLocaleString('en-US')}`}.</p>`); if (k) add(`Read the nearest known letters, from ${k.toLocaleString('en-US')} ›`, (b) => waitOn(b, readAt(q.c, k)));
   }).catch((e) => console.warn(e));
-  const dl = card.querySelector('.dlbox'); if (dl) exportBox(dl, { what: 'Genes and exons, letters, enhancers, factor places, methylation and disease mutations of this stretch, as tables with their sources.', make: (t) => regionFiles(X, q, t) });
+  const dl = card.querySelector('.dlbox'); if (dl) exportBox(dl, { what: 'Genes and exons, letters, regulatory elements, enhancers and their genes, factor places, methylation and disease mutations of this stretch, as tables with their sources.', make: (t) => regionFiles(X, q, t) });
   try { history.replaceState(null, '', `#chr${q.c === MT ? 'M' : CHR[q.c]}:${q.a}-${q.b}`); } catch (e) { /* ignore */ }
 }
 // ── level 4 ──
@@ -3094,6 +3129,7 @@ function agePlace(raw) { // raw: a position is a base, not a CpG
   return null;
 }
 async function ageRefresh() {
+  elRefresh();
   geneS.barOn = ageBar.on || mutBar.on || stemBar.on || tfBar.on; rnaShow(); const tok = ++ageTok; await null; ageScenes().forEach((S) => S.setAge(null)); ageA = null; mutA = null; tfA = null;
   if (tfBar.on) { mutBar.paint(); stemBar.paint(); renderAgeCard(); renderMutCard(); renderStemCard(); tfRefresh(tok); if (level === 8) atomLayer(); return; } tfBar.paint(); setTimeout(() => { if (tok === ageTok && !tfBar.on) renderTfCard(); });
   if (mutBar.on) { renderAgeCard(); renderStemCard(); mutRefresh(tok); return; } mutBar.paint(); renderMutCard();
@@ -3315,6 +3351,54 @@ function renderEnhNote() {
       : `<h3>Enhancers</h3><p class="summary">${what} holds <b>${L.length.toLocaleString()} predicted enhancer${L.length === 1 ? '' : 's'}</b>${free ? '' : ', '}${free ? '' : own.length ? `${own.length === L.length ? (L.length === 1 ? 'acting' : 'all of them acting') : `${own.length.toLocaleString()} of them acting`} on ${esc(G[gi][0])} itself` : 'for other genes only'}.</p>${top.map((e, i) => `<button type="button" class="enhin" data-n="${i}"><span class="mono">${e.s.toLocaleString()}</span><em>acts on ${acts(e)}</em></button>`).join('')}${L.length > 5 ? '<p class="mnote">The five seen in the most cell types.</p>' : ''}`;
     s.querySelectorAll('[data-n]').forEach((b) => (b.onclick = () => { const e = (level === 8 ? L : top)[+b.dataset.n], to = e.L.some((x) => x.g === gi) ? gi : e.L[0].g; goEnh(to, { acc: e.acc }); })); }).catch(() => { s.hidden = true; });
 }
+// ── regulatory elements ── (elements.js; on the strand in layTiles, here under the DNA of levels 4–6 and on the cards)
+let elOn = true, elQ = null, elV = [], elSel = null, elOnly = -1, elTok = 0, elErr = false, elOpen = false; try { elOn = localStorage.getItem('gse.elements') !== 'off'; } catch (e) { /* not remembered */ } // elQ: every element of the view; elV: those shown
+const elLevel = () => (level >= 4 && level !== 7 && level !== 9) && !noGene();
+async function elRefresh() {
+  const tok = ++elTok; await null; if (tok !== elTok) return; elBtn.setAttribute('aria-pressed', String(elOn)); const W = elLevel() ? agePlace(true) : null, clear = () => ageScenes().forEach((S) => S.setElems && S.setElems(null));
+  if (!W || !elOn) { clear(); elQ = null; renderElCard(); return; }
+  const c = G[lvGene][2], lo = level === 8 ? (enhStretch() || [0])[0] : Math.max(1, W.lo), hi = level === 8 ? lo : W.hi, key = `${lvGene}/${level === 8 ? 8 : `${level}/${lvPart}/${lvPiece}`}/${lo}-${hi}`; if (!lo) { elQ = null; renderElCard(); return; }
+  if (!elQ || elQ.key !== key || !elQ.L) { const fresh = !elQ || elQ.gi !== lvGene; elQ = { key, gi: lvGene, c, L: null }; if (fresh) { elSel = null; elOnly = -1; } renderElCard(); try { const L = c === MT || !(hi >= lo) || !isFinite(hi) ? [] : await elIn(c, lo, hi); if (tok !== elTok) return; elQ.L = L; elErr = false; } catch (e) { console.warn(e); if (tok !== elTok) return; elErr = true; elQ = null; renderElCard(); return; } }
+  // where each lies in the view: one stretch along a gene or a piece; in a spliced UTR it can be cut by introns
+  const walk = level === 5 && isUtr(lvPart), g = G[lvGene], put = (e) => { const a = Math.max(e.s, lo), b = Math.min(e.e, hi); if (walk) { const segs = []; for (let p = a; p <= b; p++) { const o = W.map(p); if (o == null) continue; const l = segs[segs.length - 1]; if (l && Math.abs(o - l[2]) === 1) { l[0] = Math.min(l[0], o); l[1] = Math.max(l[1], o); l[2] = o; } else segs.push([o, o, o]); } return segs.length ? { e, segs } : null; } let a1 = a, b1 = b; while (a1 < b1 && a1 < a + 3 && W.map(a1) == null) a1++; while (b1 > a1 && b1 > b - 3 && W.map(b1) == null) b1--; const x = W.map(a1), y = W.map(b1); return x == null || y == null ? null : { e, segs: [[Math.min(x, y), Math.max(x, y)]] }; };
+  const E = level === 8 ? elQ.L.map((e) => ({ e, segs: [] })) : elQ.L.map(put).filter(Boolean); E.forEach((q) => { if (q.segs.length) { q.t0 = q.segs[0][0]; q.t1 = Math.max(...q.segs.map((s) => s[1])) + 1; } }); if (level !== 8) E.sort((p, q) => p.t0 - q.t0); elQ.E = E; elShow(g);
+}
+function elShow() {
+  if (!elQ || !elQ.E) return; const ok = (e) => elOnly < 0 || (elOnly === 8 ? silent(e.k) : e.t === elOnly), V = elQ.E.filter((q) => ok(q.e)); elV = V.map((q) => q.e); if (elSel && !elV.some((e) => e.acc === elSel.acc)) elSel = null; else if (elSel) elSel = elV.find((e) => e.acc === elSel.acc);
+  const W = agePlace(true), S = W && W.S; if (S && S.setElems) { S.onElem = (e) => elPick(e, { from3d: true }); S.setElems(V); S.selElem(elSel); } renderElCard();
+}
+function elPick(e, { from3d = false, move = false } = {}) {
+  elSel = e; const W = agePlace(true), S = W && W.S; if (S && S.selElem) S.selElem(e); const q = e && elQ && elQ.E.find((x) => x.e === e); if (move && q && S) { const m = (q.t0 + q.t1) / 2; if (level === 4) { if (geneS.zoomed) geneS.flyTo(m); } else if (S.jump && level !== 8) S.jump(Math.round(m)); }
+  renderElCard(); const s = card.querySelector('.elsec'); if (from3d && s && innerWidth > 760) card.scrollTo({ top: Math.max(0, s.offsetTop - 12), behavior: 'smooth' });
+}
+function elStep(d) { const n = elV.length; if (!n) return; let i = elSel ? elV.indexOf(elSel) : -1; if (i < 0 && level !== 4) { const W = agePlace(true), m = W && W.S.window ? W.S.window().reduce((a, b) => a + b, 0) / 2 : 0; i = elQ.E.filter((q) => elV.includes(q.e)).findIndex((q) => q.t1 > m); if (i < 0) i = d > 0 ? -1 : 0; else i = d > 0 ? i - 1 : i; } else if (i < 0) i = d > 0 ? -1 : 0; elPick(elV[(i + d + n) % n], { move: true }); }
+// to its letters: the piece or part of this gene it lies in, else the open DNA
+async function elRead(e) {
+  const mid = (e.s + e.e) >> 1, gi = lvGene, st = gi === FREE ? null : await structOf(gi), g = gi === FREE ? null : G[gi]; if (st && g[2] === elQ.c) {
+    const plus = st.strand === 1, X2 = st.exons.flat(), lo = Math.min(...X2), hi = Math.max(...X2); if (mid >= lo && mid <= hi) { for (let p = 0; p < st.exons.length * 2 - 1; p++) { const [a, b] = pieceRange(st, p); if (mid >= a && mid <= b) { elWant = e.acc; goPiece(gi, p, plus ? mid - a : b - mid); return; } } }
+    const d = mid < lo ? lo - mid : mid - hi; if (d <= 1000) { const up = (mid < lo) === plus; elWant = e.acc; goPart(gi, up ? 'promoter' : 'terminator', up ? 1000 - d : d - 1); return; }
+  }
+  elWant = e.acc; try { await readAt(elQ.c, mid); } catch (er) { console.warn(er); elWant = null; }
+}
+let elWant = null;
+// what else is known of one: the genes it is predicted to act on, the factors on it, its methylation
+function elFill(box, c, e, here) {
+  const put = (q, h) => { const n = box.querySelector(q); if (n && here()) n.innerHTML = h; return n; };
+  if (e.t === 1 || e.t === 2) enhIn(c, e.s, e.e).then((L) => { const E = L.find((x) => x.acc === e.acc), g = E ? E.L : []; const n = put('.elact', g.length ? `<p class="mline">Predicted to act on ${g.slice(0, 6).map((x) => `<button type="button" class="gl" data-gi="${x.g}" title="in ${x.n} cell type${x.n > 1 ? 's' : ''}">${esc(G[x.g][0])}</button>`).join(' ')}${g.length > 6 ? ` and ${g.length - 6} more` : ''}</p>` : '<p class="mnote">No gene is predicted for it.</p>'); if (n) n.querySelectorAll('[data-gi]').forEach((b) => (b.onclick = () => goEnh(+b.dataset.gi, { acc: e.acc }))); }).catch(() => {});
+  Promise.all([tfIn(c, e.s, e.e), tfTable()]).then(([W, T]) => put('.eltf', enhTfHTML(W.filter((w) => w.p >= e.s && w.p + w.l - 1 <= e.e), T, FAM).replace('on this enhancer', 'on this stretch'))).catch(() => {}); atlasIn(c, e.s, e.e).then((A) => put('.elmeth', enhMethHTML(A).replace('This enhancer has', 'This stretch has').replace('An enhancer in use', 'A stretch in use'))).catch(() => {});
+}
+function renderElCard() {
+  if (!elLevel() || (switching && level === 9) || !card.querySelector('h2')) return; if (elWant && elQ && elQ.E) { const e = elV.find((x) => x.acc === elWant); elWant = null; if (e) { elPick(e); return; } }
+  let s = card.querySelector('.elsec'); if (!s) { const ref = card.querySelector('.tfsec') || card.querySelector('.mutsec'); if (!ref) return; s = document.createElement('section'); s.className = 'sec elsec'; if (tfBar.on || ref.classList.contains('mutsec')) ref.after(s); else ref.before(s); }
+  const where = level === 8 ? 'at this base pair' : level === 4 ? 'in and beside this gene' : lvGene === FREE ? 'in this stretch' : level === 6 ? `in this ${curPiece && curPiece.isEx ? 'exon' : 'intron'}` : 'in this part'; if (elErr && elOn) { s.innerHTML = '<h3>Regulatory elements</h3><p class="mnote warnline">They could not be loaded. Check your connection and open this view again.</p>'; return; }
+  if (level === 8 && elOn && !elErr) { const r = enhStretch(); if (r && (!elQ || elQ.key !== `${lvGene}/8/${r[0]}-${r[0]}`)) { elRefresh(); return; } }
+  if (level === 8 && elOn && elQ && elQ.L) { const e = elQ.L[0]; s.hidden = !e; if (!e) return; const k = `8/${e.acc}`; if (s.dataset.k === k) return; s.dataset.k = k; s.innerHTML = `<h3>Regulatory element</h3><p class="mnote">This base pair lies in one:</p>${elOne(e, { chrom: chrName(elQ.c), read: false })}`; elFill(s, elQ.c, e, () => s.isConnected && s.dataset.k === k); return; }
+  s.hidden = false; s.dataset.k = ''; const y = card.scrollTop; s.innerHTML = elCard({ L: elQ ? elQ.L && elQ.E && elQ.E.map((q) => q.e) : null, V: elV, sel: elSel, only: elOnly, on: elOn, chrom: elQ ? chrName(elQ.c) : '', at: '', read: !(deep() || (level === 5 && lvPart !== 'cds')), open: elOpen, where }); card.scrollTop = y;
+  const on = (q, f) => s.querySelectorAll(q).forEach((b) => (b.onclick = () => f(b))); on('.elon', () => elToggle(true)); on('.eloff', () => elToggle(false)); on('.elchips [data-t]', (b) => { const t = +b.dataset.t; elOnly = elOnly === t ? -1 : t; elShow(); }); on('.elstep [data-d]', (b) => elStep(+b.dataset.d)); on('.elread', () => elRead(elSel)); const d = s.querySelector('details'); if (d) d.ontoggle = () => { elOpen = d.open; };
+  if (elSel && elQ && elOn) { const e = elSel; elFill(s, elQ.c, e, () => s.isConnected && elSel === e); }
+}
+function elToggle(on) { elOn = on; try { localStorage.setItem('gse.elements', on ? 'on' : 'off'); } catch (e) { /* not remembered */ } elRefresh(); }
+const elBtn = document.createElement('button'); elBtn.type = 'button'; elBtn.className = 'glass agebtn elbtn'; elBtn.innerHTML = '<i></i><span class="lg">Elements</span><span class="sm">Elements</span>'; elBtn.title = 'Regulatory elements under the DNA: promoters, enhancers, CTCF sites, silencers (ENCODE)'; elBtn.setAttribute('aria-label', elBtn.title); elBtn.onclick = () => elToggle(!elOn); ageBar.el.append(elBtn);
 // ── transcription factors ── (levels 4–6 and 8; places, bar and card in tf.js, the proteins in tfscene.js)
 let tfView = '', tfQ = null, tfI = [], tfA = null, tfSel = null, tfErr = false, tfWant = null, tfOpen = false, tfDone = {}, tfAll = {}, tfTot = 0, tfBy = []; // tfQ: every place of the gene; tfI: those shown in this view, along it
 const tfBar = ageBar.tf = new TfBar({ host: ageBar.el,
@@ -3368,7 +3452,7 @@ function tfWindow() { // the places under the magnifier, or over the pair at the
 let tfT = 0; const tfMoved = () => { if (!tfBar.on) return; clearTimeout(tfT); tfT = setTimeout(() => { if (tfBar.on && tfLetters()) renderTfCard(); }, 140); };
 const tfFold = () => { if (innerWidth > 760 || !cardShown()) return; const b = card.querySelector('.bxb .mn'); if (b) b.click(); }; // on a phone the card covers the DNA
 function renderTfCard(show) {
-  setTimeout(renderEnhNote);
+  setTimeout(renderEnhNote); setTimeout(renderElCard);
   const s = tfSection(), gi = lvGene; if (!s) return;
   if (!tfBar.on) {
     if (s.dataset.g !== String(gi) || !s.querySelector('.tfopen')) { s.dataset.g = gi; s.innerHTML = '<h3>Transcription factors</h3><p class="summary tfself" hidden></p><button type="button" class="ageon tfon tfopen">See which ones attach here ›</button><p class="mnote">Proteins that hold on to short patterns of letters and turn genes up or down. Watch one find its place.</p>'; s.querySelector('.tfopen').onclick = () => tfBar.toggle(true); }
@@ -3520,7 +3604,7 @@ function stepLevel(n, dt, now) {
   if (!drag && now - lastPick > 70 && pickPending) {
     lastPick = now; pickPending = false;
     const overUI = document.elementFromPoint(lastPointer.x, lastPointer.y);
-    if (overUI === el && !jump) { const p = pickAll(lastPointer.x, lastPointer.y); setHover(p ? p.gi : -1, p); }
+    if (overUI === el && !jump) overStrand(lastPointer.x, lastPointer.y);
   }
   updateLabels();
   updateHud();
@@ -3611,4 +3695,4 @@ load().catch((e) => {
   document.getElementById('loadmsg').textContent = 'Could not load the gene data: ' + e.message;
   console.error(e);
 });
-window.__debug = { quality, glow, ahead, lods: () => [...chunks.values()].map((c) => [c.ci, c.lod]), get chromS() { return chromS; }, strandTo(c, bp) { f = clampF(bpToS(c, bp)); fVel = 0; tween = null; disposeAll(); for (let i = 0; i < 6; i++) updateChunks(); camSide = sideAt(f); cameraTargets(); camera.position.copy(posTmp); camLook.copy(lookTmp); camera.up.copy(upTmp); }, setWhole, get whole() { return WHOLE; }, get gaps() { return GAPS; }, goPlace: (q) => goPlace(q), X, regionFiles, geneFiles, listFiles, findRs, findCg, parsePlace, spotOf, get place() { return place; }, goEnh, enhBar, enhPick, enhStep, enhBring, get enhS() { return enhS; }, get enh() { return enhQ; }, tfBar, tfPick, tfStep, goTf, tfIn, tfTable, get tf() { return { Q: tfQ, I: tfI, A: tfA, sel: tfSel, err: tfErr, tot: tfTot, by: tfBy }; }, ageFile, atomMethAt, atomSeq, atomArr, atlasOf, pickCell, seqCell, get atSeq() { return atA; }, stemBar, get stem() { return { F: stemF, S: stemS, prom: stemProm() }; }, stemData, rnaOf, promOf, stemReading: reading, goMut, mutBar, get mut() { return { Q: mutQ, sel: mutSel, X: mutX, P0: mutP0, on: mutSwapped(), I: mutI, note: mutNote }; }, mutSwap, mutStep, mutFamous: FAMOUS, step(n = 1, dt = 0.05, draw = true) { for (let i = 0; i < n; i++) { const now = performance.now(); if (trans) { trans.t0 = -1e9; transFrame(dt, now); } else stepLevel(level, dt, now); } if (draw && !trans) drawLevel(level); }, farScreen() { const [n0, n1] = sWindow(); camera.updateMatrixWorld(); for (const ci of chunks.keys()) { if (ci >= n0 && ci <= n1) continue; for (let x = ci * CHUNK; x < ci * CHUNK + CHUNK; x += 3) { axisAt(x, _v); if (camera.position.distanceTo(_v) > 120) continue; const q = _v.project(camera); if (q.z < 1 && Math.abs(q.x) < 0.6 && Math.abs(q.y) < 0.6) return [(q.x * 0.5 + 0.5) * innerWidth, (-q.y * 0.5 + 0.5) * innerHeight, x]; } } return null; }, get ov() { return ov; }, get geneS() { return geneS; }, get exonS() { return exonS; }, get pieceS() { return pieceS; }, get teloS() { return teloS; }, get atomS() { return atomS; }, goAtoms, goTelo, goChromosome, goStrand, get regionS() { return regionS; }, ageBar, goAge, get age() { return { F: ageF, S: ageS, A: ageA, sel: ageSel }; }, get piece() { return curPiece; }, goPiece, stepPiece, goFree, readAt, stretchAt: (c, p) => stretchAt(X, c, p), anyLetters, ALL, goBack, get switching() { return switching; }, farInfo() { const [n0, n1] = sWindow(), out = []; for (const ci of chunks.keys()) { if (ci >= n0 && ci <= n1) continue; let best = Infinity, ng = 0; for (let k = lowerBound(pos, ci * CHUNK), e = lowerBound(pos, (ci + 1) * CHUNK); k < e; k++) { ng++; anchorOf(k, _v); best = Math.min(best, camera.position.distanceTo(_v)); } let ad = Infinity; for (let x = ci * CHUNK; x < ci * CHUNK + CHUNK; x += 5) ad = Math.min(ad, camera.position.distanceTo(axisAt(x, _v))); out.push([ci, ng, Math.round(best), Math.round(ad)]); } return { win: [n0, n1], far: out }; }, get f() { return f; }, set f(v) { f = v; }, selectGene, goGene, goPart, goExons, get level() { return level; }, get scene() { return activeScene(); }, flyTo, get G() { return G; }, get cell() { return cell; }, axisAt: (s) => axisAt(s, new THREE.Vector3()).toArray(), get segs() { return segs; }, get cam() { return camera.position.toArray(); }, proj: (ds) => { const v = axisAt(f + ds, new THREE.Vector3()).project(camera); return [Math.round((v.x + 1) / 2 * innerWidth), Math.round((1 - v.y) / 2 * innerHeight), +v.z.toFixed(3)]; }, get chunks() { return [...chunks.keys()]; }, jumpTo, pickAll, get jump() { return jump; }, get FOLD() { return FOLD; }, chrAtS, sToBp, bpToS: (c, b) => bpToS(c, b), get chrStart() { return chrStart; }, get chrEnd() { return chrEnd; }, get camLook() { return camLook.toArray(); } };
+window.__debug = { quality, glow, ahead, lods: () => [...chunks.values()].map((c) => [c.ci, c.lod]), tiles: () => [...chunks.values()].map((c) => [c.ci, c.lod, c.tiles ? c.tiles.count : -1, c.tiles]), setEl, tileAt, layTiles, elStruct: (i) => structOf(i), elPlaceOf: (x) => agePlace(x), elS: (c, p) => bpToS(c, p), get el() { return { Q: elQ, V: elV, sel: elSel, only: elOnly, on: elOn }; }, elPick, elStep, elToggle, elRead, get chromS() { return chromS; }, strandTo(c, bp) { f = clampF(bpToS(c, bp)); fVel = 0; tween = null; disposeAll(); for (let i = 0; i < 6; i++) updateChunks(); camSide = sideAt(f); cameraTargets(); camera.position.copy(posTmp); camLook.copy(lookTmp); camera.up.copy(upTmp); }, setWhole, get whole() { return WHOLE; }, get gaps() { return GAPS; }, goPlace: (q) => goPlace(q), X, regionFiles, geneFiles, listFiles, findRs, findCg, parsePlace, spotOf, get place() { return place; }, goEnh, enhBar, enhPick, enhStep, enhBring, get enhS() { return enhS; }, get enh() { return enhQ; }, tfBar, tfPick, tfStep, goTf, tfIn, tfTable, get tf() { return { Q: tfQ, I: tfI, A: tfA, sel: tfSel, err: tfErr, tot: tfTot, by: tfBy }; }, ageFile, atomMethAt, atomSeq, atomArr, atlasOf, pickCell, seqCell, get atSeq() { return atA; }, stemBar, get stem() { return { F: stemF, S: stemS, prom: stemProm() }; }, stemData, rnaOf, promOf, stemReading: reading, goMut, mutBar, get mut() { return { Q: mutQ, sel: mutSel, X: mutX, P0: mutP0, on: mutSwapped(), I: mutI, note: mutNote }; }, mutSwap, mutStep, mutFamous: FAMOUS, step(n = 1, dt = 0.05, draw = true) { for (let i = 0; i < n; i++) { const now = performance.now(); if (trans) { trans.t0 = -1e9; transFrame(dt, now); } else stepLevel(level, dt, now); } if (draw && !trans) drawLevel(level); }, farScreen() { const [n0, n1] = sWindow(); camera.updateMatrixWorld(); for (const ci of chunks.keys()) { if (ci >= n0 && ci <= n1) continue; for (let x = ci * CHUNK; x < ci * CHUNK + CHUNK; x += 3) { axisAt(x, _v); if (camera.position.distanceTo(_v) > 120) continue; const q = _v.project(camera); if (q.z < 1 && Math.abs(q.x) < 0.6 && Math.abs(q.y) < 0.6) return [(q.x * 0.5 + 0.5) * innerWidth, (-q.y * 0.5 + 0.5) * innerHeight, x]; } } return null; }, get ov() { return ov; }, get geneS() { return geneS; }, get exonS() { return exonS; }, get pieceS() { return pieceS; }, get teloS() { return teloS; }, get atomS() { return atomS; }, goAtoms, goTelo, goChromosome, goStrand, get regionS() { return regionS; }, ageBar, goAge, get age() { return { F: ageF, S: ageS, A: ageA, sel: ageSel }; }, get piece() { return curPiece; }, goPiece, stepPiece, goFree, readAt, stretchAt: (c, p) => stretchAt(X, c, p), anyLetters, ALL, goBack, get switching() { return switching; }, farInfo() { const [n0, n1] = sWindow(), out = []; for (const ci of chunks.keys()) { if (ci >= n0 && ci <= n1) continue; let best = Infinity, ng = 0; for (let k = lowerBound(pos, ci * CHUNK), e = lowerBound(pos, (ci + 1) * CHUNK); k < e; k++) { ng++; anchorOf(k, _v); best = Math.min(best, camera.position.distanceTo(_v)); } let ad = Infinity; for (let x = ci * CHUNK; x < ci * CHUNK + CHUNK; x += 5) ad = Math.min(ad, camera.position.distanceTo(axisAt(x, _v))); out.push([ci, ng, Math.round(best), Math.round(ad)]); } return { win: [n0, n1], far: out }; }, get f() { return f; }, set f(v) { f = v; }, selectGene, goGene, goPart, goExons, get level() { return level; }, get scene() { return activeScene(); }, flyTo, get G() { return G; }, get cell() { return cell; }, axisAt: (s) => axisAt(s, new THREE.Vector3()).toArray(), get segs() { return segs; }, get cam() { return camera.position.toArray(); }, proj: (ds) => { const v = axisAt(f + ds, new THREE.Vector3()).project(camera); return [Math.round((v.x + 1) / 2 * innerWidth), Math.round((1 - v.y) / 2 * innerHeight), +v.z.toFixed(3)]; }, get chunks() { return [...chunks.keys()]; }, jumpTo, pickAll, get jump() { return jump; }, get FOLD() { return FOLD; }, chrAtS, sToBp, bpToS: (c, b) => bpToS(c, b), get chrStart() { return chrStart; }, get chrEnd() { return chrEnd; }, get camLook() { return camLook.toArray(); } };

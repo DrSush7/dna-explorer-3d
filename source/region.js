@@ -4,6 +4,8 @@
 // or a single RNA strand (UTRs, which are read as mRNA). Scroll or drag slides the lens.
 import * as THREE from 'three';
 import { Binders, grooveFrame, pickPlaces } from './tfscene.js';
+import { Trough, spans } from './elscene.js';
+import { TYPES, elName } from './elements.js';
 import { RCOL, Turntable } from './anatomy.js';
 import { Beads } from './beads.js';
 import { Vees, BEND } from './vee.js';
@@ -228,8 +230,20 @@ export class RegionScene {
     this.scene.add(this.callout);
     this.helixHalo = new THREE.Mesh(new THREE.CylinderGeometry(this.Rh + 0.9, this.Rh + 0.9, N * this.dx + 1.2, 40, 1, true), new THREE.MeshBasicMaterial({ color: '#bfe8ff', transparent: true, opacity: 0.03, side: THREE.BackSide, depthWrite: false }));
     this.helixHalo.rotation.z = Math.PI / 2; this.helixHalo.position.y = this.HY; this.scene.add(this.helixHalo);
-    this.tfs = new Binders(this.helix); this.tfSel = null; this.tfRoll = 0; this.tfTags = []; this.vees = new Vees(this.scene, 90, 0.05); this.veeL = []; this.beads = new Beads(this.scene, 120); this.beads.tall = 3; this.age = null; this.hoverAge = -1;
+    this.tfs = new Binders(this.helix); this.tfSel = null; this.tfRoll = 0; this.tfTags = []; this.vees = new Vees(this.scene, 90, 0.05); this.veeL = []; this.beads = new Beads(this.scene, 120); this.beads.tall = 3; this.age = null; this.hoverAge = -1; this.E = null; this.elSel = null; this.elD = false; this.trA = new Trough(this.scene, 900); this.trB = new Trough(this.scene, 260);
     this.fit();
+  }
+  // regulatory elements (elements.js): [{ e, segs: [[first, last offset], …] }] by place along the part; null = layer off
+  setElems(E) { this.E = E && E.length ? E : null; this.elD = true; if (!this.E) { this.trA.hide(); this.trB.hide(); } }
+  selElem(e) { this.elSel = e; this.elD = true; }
+  elAtO(o) { if (!this.E) return null; const w = Math.max(0, this.len / this.L * 0.09); let b = null, bd = w + 0.01; for (const q of this.E) for (const [a, z] of q.segs) { const d = o < a ? a - o : o > z ? o - z : 0; if (d < bd) { bd = d; b = q.e; } } return b; }
+  elLine(o) { const e = this.elAtO(o); return e ? `<span style="color:${TYPES[e.t].col}">${elName(e)}</span><br>` : ''; }
+  stepElems() {
+    if (!this.E) return; const sel = this.elSel;
+    if (this.elD) { this.elD = false; const S = this.E.flatMap((q) => q.segs.map((g) => ({ e: q.e, g }))), fr = (x, p, t, u) => { p.set(x, this.TY, 0); t.set(1, 0, 0); u.set(0, 1, 0); }, h = this.L / 2; this.trA.begin();
+      for (const s of spans(S, (q) => [this.tx(q.g[0] - 0.5), this.tx(q.g[1] + 0.5)], -h, h, 0.15, sel)) { const a = Math.max(-h, s.a), b = Math.min(h, s.b); if (b > a) this.trA.add(s.q.e, a, b, fr, { rad: 1.02, half: 0.95, tilt: 0.35, step: 1, hot: !!sel && s.q.e.acc === sel.acc }); } this.trA.end(this.t); }
+    const N = this.N, s = this.s, M = this.helix.matrixWorld, A = this.slotA, v = this._ev || (this._ev = new THREE.Vector3()), at = (u, p) => { const i = Math.max(0, Math.min(N - 2, Math.floor(u))); return p.lerpVectors(A[i], A[i + 1], u - i).applyMatrix4(M); }, fr = (u, p, t, up) => { at(u - 0.5, v); at(u + 0.5, t).sub(v).normalize(); at(u, p); up.set(0, 1, 0).addScaledVector(t, -t.y).normalize(); };
+    this.trB.begin(); for (const q of this.E) for (const [o0, o1] of q.segs) { const a = o0 - s - 0.5, b = o1 - s + 0.5; if (b < -0.3 || a > N - 0.7) continue; this.trB.add(q.e, Math.max(-0.7, a), Math.min(N - 0.3, b), fr, { rad: this.Rh + 1.15, half: 0.72, tilt: 0.2, step: 1, alpha: 0.3, cut0: a < -0.7, cut1: b > N - 0.3, hot: !!sel && q.e.acc === sel.acc }); } this.trB.end(this.t); this.trA.mat.uniforms.t.value = this.t;
   }
   // measured CpGs and their methylation at the age on the slider (see ageing.js); null = layer off
   setAge(A, quiet) { this.age = A; this._tfk = ''; this._tfl = '?'; if (!A || !A.tf) this.tfSel = null; this.asDna(!!(A && A.tf)); this.beads.set(A); this.ageChanged = true; this.ageAt = new Map(); if (A) A.off.forEach((o, k) => { if (!A.mut || !this.ageAt.has(o) || k === A.sel) this.ageAt.set(o, k); }); (this.lolli || []).forEach((l) => { l.g.visible = !A; }); this.ticks.visible = !A && this.tickOn !== false; if (!quiet && this.s != null && this.info) this.refresh(this.s); }
@@ -286,7 +300,7 @@ export class RegionScene {
       this.bm.sites.forEach((x) => info.an.feats.push({ o: x.o, len: 0, k: 'bend', deg: x.deg, label: `Bend ${Math.round(x.deg)}°`, major: top.includes(x.o) }));
     }
     if (!this.bm && this.bent) this.straighten();
-    this.setAge(null, true); this.layer.innerHTML = ''; this.deco.clear(); this.fit();
+    this.setAge(null, true); this.setElems(null); this.layer.innerHTML = ''; this.deco.clear(); this.fit();
     const col = new THREE.Color(RCOL[info.part] || '#9fd8ff');
     this.track.material.color.copy(col); this.track.material.emissive.copy(col);
     this.bb[1].visible = this.rungB.visible = !this.rna;
@@ -390,7 +404,7 @@ export class RegionScene {
     if (p.x < -this.L / 2 - 0.3 || p.x > this.L / 2 + 0.3) return -1;
     return THREE.MathUtils.clamp(Math.floor((p.x + this.L / 2) / this.L * this.len), 0, this.len - 1);
   }
-  click(x, y) { if (this.age) { const k = this.beads.hit(x, y, this.camera); if (k >= 0) { this.jump(this.age.off[k]); if (this.onAge) this.onAge(k); return; } } const o = this.trackAt(x, y); if (o >= 0) { this.jump(o); return; } const k = this.letterAt(x, y); if (k != null && this.onBase) this.onBase(k); }
+  click(x, y) { if (this.age) { const k = this.beads.hit(x, y, this.camera); if (k >= 0) { this.jump(this.age.off[k]); if (this.onAge) this.onAge(k); return; } } const o = this.trackAt(x, y); if (o >= 0) { this.jump(o); const e = this.elAtO(o); if (e && this.onElem) this.onElem(e); return; } const k = this.letterAt(x, y); if (k != null && this.onBase) this.onBase(k); }
   get hoverAny() { return this.hover >= 0; }
   // Reference methylation: vals[i] (0–1, or −1 for no data) lines up with an.cpgs[i]; null switches the layer off.
   setMeth(vals) {
@@ -516,7 +530,7 @@ export class RegionScene {
     this.helix.position.x = -frac * this.dx;
     this.rotBase = (this.bm ? 0 : s * this.twist) + Math.sin(this.t * 0.5) * (this.bm ? 0.12 : 0.25); this.stepTf(dt); this.helix.rotation.x = this.rotBase + this.tfRoll;
     this.helix.updateMatrixWorld();
-    this.stepAge(0.24); this.tagTf(); this.vees.lay(this.veeL, this.camera);
+    this.stepAge(0.24); this.stepElems(); this.tagTf(); this.vees.lay(this.veeL, this.camera);
     // lens + callout
     let w = Math.max(0.16, this.N / this.len * this.L), xc = -this.L / 2 + (this.c / this.len) * this.L;
     if (this.len <= this.N) { w = this.L + 0.5; xc = 0; }
@@ -572,7 +586,7 @@ export class RegionScene {
           cpg = `<span>CpG at ${at} · ${v >= 0 ? Math.round(v * 100) + '% methylated in the reference' : 'no reference data here'}</span>`;
         }
       }
-      this.tip.innerHTML = `<b>${rel}</b>${cpg}<span>${ctx ? `<span class="mono">${ctx}</span> · ` : ''}click to move the magnifier here</span>`;
+      this.tip.innerHTML = `<b>${rel}</b>${cpg}${this.elLine(o)}<span>${ctx ? `<span class="mono">${ctx}</span> · ` : ''}click to move the magnifier here</span>`;
     } else if (p && this.hoverB != null) {
       const o = this.hoverB, b = this.seq[o], h = `<b>${this.rna ? b.replace('T', 'U') : `${b}–${{ A: 'T', T: 'A', G: 'C', C: 'G' }[b] || 'N'}`} · ${this.part === 'promoter' ? `${(o - this.len).toLocaleString()} from the start` : this.part === 'terminator' ? `+${(o + 1).toLocaleString()} past the end` : `base ${(o + 1).toLocaleString()}`}</b><span>click to see its atoms${this.rna ? ' in the DNA' : ''}</span>`; this.tip.style.display = 'block'; if (this._bt !== h) { this._bt = h; } this.tip.innerHTML = h; this.tip.style.transform = `translate(${p.x + 14}px,${p.y - 58}px)`;
     } else this.tip.style.display = 'none';

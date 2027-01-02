@@ -14,6 +14,8 @@ import { LineVees, BEND_RGB, veeIcon } from './vee.js';
 import { methColor } from './region.js';
 import { Rna } from './rna.js';
 import { Binders, sideOf } from './tfscene.js';
+import { Trough, spans } from './elscene.js';
+import { TYPES, elTip } from './elements.js';
 import { RCOL, RNAME, Turntable, geneRegions, lights, glowMat, px, fmt, esc } from './anatomy.js';
 
 const L = 34, HALF = L / 2, EXT = 2.8, STEP = 0.05, X0 = -(HALF + EXT), NG = Math.round((L + 2 * EXT) / STEP) + 1;
@@ -54,7 +56,7 @@ export class GeneScene {
     this.scene = new THREE.Scene(); this.scene.background = new THREE.Color('#03142a');
     this.camera = new THREE.PerspectiveCamera(36, innerWidth / innerHeight, 0.1, 400);
     lights(this.scene);
-    this.helix = new THREE.Group(); this.methGrp = new THREE.Group(); this.refGrp = new THREE.Group(); this.scene.add(this.helix, this.methGrp, this.refGrp); this.beads = new Beads(this.scene, 160); this.beads.tall = 3.7; this.age = null; this.rna = new Rna(this.scene); this.tfB = new Binders(this.scene, { max: 1, scale: 0.82 }); this.tfB.glow = 1.7; this.tfW = null; this._tp2 = new THREE.Vector3();
+    this.helix = new THREE.Group(); this.methGrp = new THREE.Group(); this.refGrp = new THREE.Group(); this.scene.add(this.helix, this.methGrp, this.refGrp); this.beads = new Beads(this.scene, 160); this.beads.tall = 3.7; this.age = null; this.rna = new Rna(this.scene); this.tfB = new Binders(this.scene, { max: 1, scale: 0.82 }); this.tfB.glow = 1.7; this.tfW = null; this.E = null; this.elSel = null; this.hoverEl = null; this.tr = new Trough(this.scene, 1500); this._tp2 = new THREE.Vector3();
     this.t = 0; this.pointer = null; this.hover = -1; this.hoverCpG = -1; this.hoverBend = -1; this.ray = new THREE.Raycaster(); this.ndc = new THREE.Vector2();
     this.L = L; this.Rh = RH; this.turn = new Turntable(); this.camBase = new THREE.Vector3(0, 3, 40);
     // axis of the drawn helix on a fixed grid across the view (a little past both edges): point, tangent, two normals, twist
@@ -74,7 +76,7 @@ export class GeneScene {
   show(g, st, meth, keepView) {
     const same = this.g === g; this.fit();
     if (same && !st && this.st) { st = this.st; meth = this.meth; } // the same gene again: nothing to reload
-    this.g = g; this.st = st; this.meth = meth; if (!same) { this.bend = null; this.S = null; this.setAge(null); this.setRna(null); }
+    this.g = g; this.st = st; this.meth = meth; if (!same) { this.bend = null; this.S = null; this.setAge(null); this.setRna(null); this.setElems(null); this.elSel = null; }
     this.helix.traverse((o) => { if (o.isInstancedMesh) o.dispose(); }); (this.parts || []).forEach((p) => p.tubes.forEach((t) => t.dispose())); this.helix.clear();
     this.track.remove(); this.layer.innerHTML = '';
     const { regions, plus } = geneRegions(g, st);
@@ -120,6 +122,19 @@ export class GeneScene {
     this.camBase.set(0, 3, this.dist + 10); this.turn.reset(true);
   }
   // bends of the drawn stretch: { n, t: offsets from the 5′ end (ascending), d: degrees, au, av: direction in a frame carried along the axis }
+  // regulatory elements (elements.js): [{ e, t0, t1 }] by place along the gene; null = layer off
+  setElems(E) { this.E = E && E.length ? E : null; this.hoverEl = null; if (!this.E) this.tr.hide(); this.dirty = true; this.trackW = 0; }
+  selElem(e) { this.elSel = e; this.dirty = true; this.trackW = 0; }
+  drawElems() {
+    if (!this.E) return; const P = this.aP, T = this.aT, fr = this._fr || (this._fr = (x, p, t, u) => { this.B(x, 0, 0, p); const i = cl(Math.round((x - X0) / STEP), 0, NG - 1) * 3; t.set(T[i], T[i + 1], T[i + 2]); u.set(0, 1, 0).addScaledVector(t, -t.y); if (u.lengthSq() > 1e-6) u.normalize(); else u.set(0, 0, 1); });
+    const a = this.w0 - 2, b = this.w1 + 2, hit = this.E.filter((q) => q.t1 >= a && q.t0 <= b), L = this.elSp = spans(hit, (q) => [this.xOf(q.t0), this.xOf(q.t1)], -HALF, HALF, 0.15, this.elSel); this.tr.begin();
+    for (const s of L) { const x0 = Math.max(-HALF - 0.6, s.a), x1 = Math.min(HALF + 0.6, s.b); if (x1 - x0 > 0.01) this.tr.add(s.q.e, x0, x1, fr, { rad: RH + 0.9, half: 1.0, cut0: x0 > s.a, cut1: x1 < s.b, hot: !!this.elSel && s.q.e.acc === this.elSel.acc }); } this.tr.end(this.t);
+  }
+  // the element whose trough lies under the pointer
+  elAt(x, y) {
+    if (!this.E || !this.elSp) return null; const n = this.near(x, y), [ax, ay] = px(this.B(n.x, 0, 0, _p), this.camera), [bx, by] = px(_p.setFromMatrixColumn(this.camera.matrixWorld, 1).multiplyScalar(-(RH + 1.0)).add(this.B(n.x)), this.camera), r = Math.hypot(ax - bx, ay - by); if (y < ay + r * 0.42 || n.d > r + 5) return null;
+    let b = null, bd = 0.12; for (const s of this.elSp) { const d = n.x < s.a ? s.a - n.x : n.x > s.b ? n.x - s.b : 0; if (d < bd) { bd = d; b = s.q.e; if (!d) break; } } return b;
+  }
   // measured CpGs and their methylation at the age on the slider (see ageing.js); null = layer off
   setAge(A) { this.age = A; this.beads.set(A); this.ageChanged = true; this.dirty = true; this.trackW = 0; this.winT = ''; }
   // RNA of the chosen cell (see rna.js): { n: strands, say: words for the caption }; null = off
@@ -330,6 +345,7 @@ export class GeneScene {
     (this.isl || []).forEach((s) => { const x0 = this.xOf(s.t0), x1 = Math.max(x0 + 0.25, this.xOf(s.t1)); s.x0 = x0; s.x1 = x1; this.sheathOn(s.tube, x0, x1, RH + 0.62); this.placeRing(s.r0, x0); this.placeRing(s.r1, x1); });
     (this.ref || []).forEach((s) => { const x0 = this.rx[s.i] + 0.08, x1 = this.rx[s.i] + this.sg[s.i] * this.regions[s.i].len - 0.08; this.sheathOn(s.tube, x0, Math.max(x0 + 0.1, x1), RH + 0.4); this.placeRing(s.r0, x0); this.placeRing(s.r1, x1); });
     (this.lolli || []).forEach((l) => { l.x = this.xOf(l.t); l.grp.visible = !this.age && Math.abs(l.x) <= HALF + 0.3; if (l.grp.visible) l.grp.quaternion.setFromUnitVectors(_Y, this.bent ? this.Ng(l.x) : _Y); });
+    this.drawElems();
   }
   clearGrp(g) { g.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); }); g.clear(); }
   sheathSet(grp, col, r, op, rop, tube) {
@@ -392,6 +408,7 @@ export class GeneScene {
     const c = cv.getContext('2d'); c.scale(dpr, dpr); c.clearRect(0, 0, W, H); const base = H - 4;
     this.regions.forEach((r) => { const x = r.u0 * W, w = r.share * W; c.fillStyle = RCOL[r.k]; c.globalAlpha = 0.09; c.fillRect(x, 0, w - 1, base); c.globalAlpha = 0.75; c.fillRect(x, base, w - 1, 1.5); });
     c.globalAlpha = 1; c.fillStyle = '#9ff0de'; this.exons.forEach(([a, b]) => { const x0 = this.uOf(a) * W, x1 = this.uOf(b) * W; c.fillRect(x0, base - 0.5, Math.max(1, x1 - x0), 3.5); });
+    if (this.E) for (const t of [6, 2, 5, 7, 4, 1, 3, 0]) { c.fillStyle = TYPES[t].col; this.E.forEach((q) => { if (q.e.t !== t) return; const x0 = this.uOf(q.t0) * W; c.fillRect(x0, 0, Math.max(1.5, this.uOf(q.t1) * W - x0), 3); }); }
     this.track.classList.toggle('aged', !!this.age && !this.age.mut); this.track.classList.toggle('stemd', !!this.age && !!this.age.stem); this.track.classList.toggle('mutd', !!this.age && !!this.age.mut && !this.age.tf); this.track.classList.toggle('tfd', !!this.age && !!this.age.tf);
     if (this.age && this.age.mut) { // mutations: stacked by kind, on a log scale so that single ones still show
       const A = this.age, w = 2.5, N = Math.ceil(W / w), ng = A.col.length, B = new Uint16Array(N * ng); let top = 1; for (let k = 0; k < A.n; k++) B[Math.max(0, Math.min(N - 1, Math.floor(this.uOf(A.off[k]) * N))) * ng + A.grp(k)]++;
@@ -449,7 +466,7 @@ export class GeneScene {
     if (n.d > rad) return -1; let b = 0.55; this.shown.forEach((k) => { const d = Math.abs(k.x - n.x); if (k.w > 0.5 && d < b) { b = d; this.hoverBend = k.i; } }); this.hoverX = n.x;
     return regOf(n.x);
   }
-  click(x, y) { if (this.age) { const k = this.beads.hit(x, y, this.camera); if (k >= 0 && this.onAge) { this.onAge(k); return; } } const cj = this.pickCpG(x, y); if (cj >= 0 && this.onCpG) { this.onCpG(cj); return; } const i = this.pick(x, y); if (i >= 0) this.onRegion(this.regions[i]); }
+  click(x, y) { const e = this.elAt(x, y); if (e && this.onElem && !(this.age && this.beads.hit(x, y, this.camera) >= 0)) { this.onElem(e); return; } if (this.age) { const k = this.beads.hit(x, y, this.camera); if (k >= 0 && this.onAge) { this.onAge(k); return; } } const cj = this.pickCpG(x, y); if (cj >= 0 && this.onCpG) { this.onCpG(cj); return; } const i = this.pick(x, y); if (i >= 0) this.onRegion(this.regions[i]); }
 
   update(dt) {
     this.t += dt; if (this._panel !== this.panel || this._left !== this.left) this.fit();
@@ -465,7 +482,7 @@ export class GeneScene {
     this.vd = this.vd == null ? want : this.vd + (want - this.vd) * ease; const unit = this._unit = innerHeight / (this.vd * k18), y0 = Math.max(roof + 50 + up * unit, Math.min(foot - 46 - dn * unit, innerHeight / 2)), sy = (innerHeight / 2 - y0) / unit; this.sy = this.sy == null ? sy : this.sy + (sy - this.sy) * ease;
     this.camBase.lerp(_tb.set(Math.sin(this.t * 0.25) * 1.5, 4.5 - this.sy, this.vd), 0.05);
     this.turn.update(dt); this.turn.apply(cam, this.camBase, _tl.set(0, -this.sy, 0), _tc.set(0, 0, 0));
-    const p = this.pointer; this.hoverAge = p && this.age ? this.beads.hit(p.x, p.y, cam) : -1; this.hoverCpG = p ? this.pickCpG(p.x, p.y) : -1; this.hoverBend = -1; this.hover = p && this.hoverCpG < 0 && this.hoverAge < 0 ? this.pick(p.x, p.y) : -1;
+    const p = this.pointer; this.hoverAge = p && this.age ? this.beads.hit(p.x, p.y, cam) : -1; this.hoverCpG = p ? this.pickCpG(p.x, p.y) : -1; this.hoverBend = -1; this.hoverEl = p && this.hoverCpG < 0 && this.hoverAge < 0 ? this.elAt(p.x, p.y) : null; this.hover = p && this.hoverCpG < 0 && this.hoverAge < 0 && !this.hoverEl ? this.pick(p.x, p.y) : -1; if (this.E) this.tr.mat.uniforms.t.value = this.t;
     this.lolli.forEach((l, j) => { if (!l.grp.visible) return; const hot = l.ball.userData.cj === this.hoverCpG || l.ball.userData.cj === this.selCpG; l.ball.scale.setScalar(hot ? 1.6 : 1); this.B(l.x, 0, 0, l.grp.position).addScaledVector(this.bent ? this.Ng(l.x) : _Y, Math.sin(this.t * 1.6 + j) * 0.08); });
     this.parts.forEach((m, i) => { m.mat.emissiveIntensity += ((i === this.hover && this.hoverBend < 0 ? 0.9 : 0.25) - m.mat.emissiveIntensity) * 0.15; });
     this.placeTrack();
@@ -495,7 +512,7 @@ export class GeneScene {
       const [ex, ey] = px(this.B(x, 0, 0, _p), cam); at(el, cl(ex, 44, innerWidth - 44), more ? Math.min(ey + 46, floor - 62) : ey, ' translate(-50%,-50%)'); const s = more ? (i ? `${fmt(Math.round(bp))} ›` : `‹ ${fmt(Math.round(bp))}`) : i ? '3′' : '5′';
       if (this.endT[i] !== s) { this.endT[i] = s; el.textContent = s; el.classList.toggle('more', more); el.title = more ? 'More of the gene this way' : ''; }
     });
-    let last = null; const mark = (el, x, dy) => { if (!el) return; const on = Math.abs(x) <= HALF + 0.05; vis(el, on); if (!on) return; const [mx, my] = px(V(x, -1.7), cam); let y = my + dy; if (last && Math.abs(mx - last[0]) < 118) y = Math.max(y, last[1] + 34); at(el, mx, y); last = [mx, y]; };
+    let last = null; const mark = (el, x, dy) => { if (!el) return; const on = Math.abs(x) <= HALF + 0.05; vis(el, on); if (!on) return; const [mx, my] = px(V(x, this.E ? -2.3 : -1.7), cam); let y = my + dy; if (last && Math.abs(mx - last[0]) < 118) y = Math.max(y, last[1] + 34); at(el, mx, y); last = [mx, y]; };
     mark(this.tss, this.rx[1], 0); const ci = R.findIndex((r) => r.k === 'cds'); if (ci >= 0) { mark(this.atg, this.rx[ci], 34); mark(this.stop, this.rx[ci] + this.sg[ci] * R[ci].len, 34); }
     // exon names, where an exon is wide enough to carry one
     const names = boxes.slice(); let k = 0; if (this.exons.length > 1) for (let i = Math.max(0, lowerEx(this.exons, this.w0)); i < this.exons.length && k < this.exLab.length; i++) { const [a, b] = this.exons[i]; if (a > this.w1) break; const xa = Math.max(-HALF, this.xOf(a)), xb = Math.min(HALF, this.xOf(b - 0.5)); if (xb - xa < 1.5) continue; const el = this.exLab[k++]; vis(el, true); const s = `Exon ${i + 1}`; if (el.textContent !== s) el.textContent = s; const [ex, ey] = px(V((xa + xb) / 2, RH + 0.35), cam); at(el, ex, ey, ' translate(-50%,-100%)'); names.push([ex - 24, ex + 24, ey - 14, ey]); } for (; k < this.exLab.length; k++) vis(this.exLab[k], false);
@@ -518,7 +535,8 @@ export class GeneScene {
   drawTip(p) {
     const T = this.tip; let h = this.hoverAge >= 0 && p && this.age ? this.age.tip(this.hoverAge) : '';
     if (!h && p && this.rnaD && this.hoverCpG < 0 && this.rna.hit(p.x, p.y, this.camera)) h = `<b style="color:#86e08f">RNA polymerase</b><span>Reads the gene from the start and copies it into RNA. The strand’s free 5′ end came out first.</span>`;
-    if (h) { /* a measured CpG, or a polymerase */ } else if (this.hoverCpG >= 0 && p) { const c = this.meth.c[this.hoverCpG]; h = `<b style="color:${c[3].find((v) => v != null) > 0 ? '#ffcf5a' : '#7dfcd6'}">${c[0]}</b><span>Epigenetic clock CpG · click for details</span>`; } else if (this.hover >= 0 && p) {
+    if (!h && p && this.hoverEl) h = elTip(this.hoverEl, 'click for details');
+    if (h) { /* a measured CpG, a polymerase or a regulatory element */ } else if (this.hoverCpG >= 0 && p) { const c = this.meth.c[this.hoverCpG]; h = `<b style="color:${c[3].find((v) => v != null) > 0 ? '#ffcf5a' : '#7dfcd6'}">${c[0]}</b><span>Epigenetic clock CpG · click for details</span>`; } else if (this.hover >= 0 && p) {
       const r = this.regions[this.hover], rv = this.refMeth && this.refMeth[r.k], S = this.S, j = this.hoverBend;
       if (j >= 0) h = `<b style="color:${bendCss(S.d[j])}">${this.bend.mapped ? 'Bend' : 'Predicted bend'} · ${S.d[j].toFixed(0)}°</b><span>bp ${(S.t[j] + 1).toLocaleString()} · genomic ${this.posOf(S.t[j]).toLocaleString()}</span>`;
       else { const t = this.inv(this.hoverX), e = this.exons.findIndex(([a, b]) => t >= a && t < b), it = this.exons.length > 1 && r.k !== 'promoter' && r.k !== 'terminator' && this.q > 0.02 ? ` · ${e >= 0 ? `exon ${e + 1}` : `intron ${Math.max(1, this.exons.filter(([a]) => a <= t).length)}`}` : '';
