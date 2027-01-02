@@ -1,4 +1,4 @@
-// Predicted impact: Google DeepMind's AlphaGenome Variant Impact (AVI) score for every change of one letter, in exons, 30 letters beside them, 1,000 letters before each start, and ENCODE's promoter-like and enhancer-like elements (levels 4 to 6, 8, and the cards of elements).
+// Predicted impact: Google DeepMind's AlphaGenome Variant Impact (AVI) score for every change of one letter, in exons, 30 letters beside them, 1,000 letters before each start, ENCODE's promoter-like and enhancer-like elements, and those of its other types where a change reaches 20 (levels 4 to 6, 8, and the cards of elements).
 // Files and index come from avi/pack_site.py (impactdata.js) and avi/pack_elements.py (impactmore.js: the elements as far as they lie elsewhere, its index a file of its own); without them the page offers nothing.
 import { blob, bytes } from './blob.js';
 import { AVI, AVI_N } from './impactdata.js';
@@ -11,7 +11,7 @@ async function open(buf) {
   const num = () => { let v = 0, s = 1, b; do { b = u[i++]; v += (b & 127) * s; s *= 128; } while (b & 128); return v; }, S = new Int32Array(r), L = new Int32Array(r), O = new Int32Array(r); for (let k = 0; k < r; k++) { S[k] = p += num(); L[k] = num(); O[k] = o; o += L[k]; p += L[k]; } if (o !== n || u.length !== i + 3 * n) throw new Error('impact file damaged');
   return { S, L, O, V: [u.subarray(i, i + n), u.subarray(i + n, i + 2 * n), u.subarray(i + 2 * n, i + 3 * n)] };
 }
-let tick = 0; const load = (q) => { q.used = ++tick; if (!q.file) { q.file = bytes(q.id, 'predicted impact').then(open).catch((e) => { q.file = null; throw e; }); parts.flat(2).filter((z) => z.file).sort((a, b) => b.used - a.used).slice(14).forEach((z) => { z.file = null; }); } return q.file; };
+let tick = 0; const load = (q) => { q.used = ++tick; if (!q.file) { q.file = bytes(q.id, 'predicted impact').then(open).catch((e) => { q.file = null; throw e; }); parts.flat(2).filter((z) => z.file).sort((a, b) => b.used - a.used).slice(20).forEach((z) => { z.file = null; }); } return q.file; };
 // the scored letters in lo–hi: runs [{ s, e, F, o }] by place
 export async function impactIn(c, lo, hi) {
   await both(); const F = await Promise.all(parts.flatMap((P) => (P[c] || []).filter((q) => q.from <= hi && q.to >= lo)).map(load)), R = []; for (const f of F) { let a = 0, b = f.S.length; while (a < b) { const m = (a + b) >> 1; if (f.S[m] + f.L[m] - 1 < lo) a = m + 1; else b = m; } for (; a < f.S.length && f.S[a] <= hi; a++) { const s = Math.max(lo, f.S[a]), e = Math.min(hi, f.S[a] + f.L[a] - 1); R.push({ s, e, f, o: f.O[a] + s - f.S[a] }); } }
