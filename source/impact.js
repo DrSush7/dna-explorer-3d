@@ -42,5 +42,5 @@ export class Columns {
   each(f) { for (let j = 0; j < this.n; j++) if (this.k[j]) f(j, this.s[j] / this.k[j], this.x[j]); }
 }
 // the places where a change would matter most: best letters, at least gap apart
-export function peaks(I, k = 6, gap = 12) { const L = []; I.each((p, v) => { if (L.length < 400 || v > L[L.length - 1].v) { L.push({ p, v }); if (L.length > 800) { L.sort((a, b) => b.v - a.v); L.length = 400; } } }); L.sort((a, b) => b.v - a.v || a.p - b.p); const o = []; for (const x of L) { if (o.every((y) => Math.abs(y.p - x.p) >= gap)) o.push(x); if (o.length >= k) break; } return o; }
+export function peaks(I, k = 6, gap = 12) { const L = [], by = (a, b) => b.v - a.v || a.p - b.p; let least = -1; I.each((p, v) => { if (v > least) { L.push({ p, v }); if (L.length > 2000) { L.sort(by); L.length = 1000; least = L[999].v; } } }); L.sort(by); const o = []; for (const x of L) { if (o.every((y) => Math.abs(y.p - x.p) >= gap)) o.push(x); if (o.length >= k) break; } return o; }
 export const shares = (I) => { const n = [0, 0, 0, 0]; I.each((p, v) => { n[v >= 30 ? 3 : v >= 20 ? 2 : v >= 10 ? 1 : 0]++; }); return n; };
