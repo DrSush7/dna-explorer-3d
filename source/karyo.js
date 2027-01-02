@@ -393,9 +393,9 @@ export class ChromScene {
     const F = this.fib; if (!F || !this.cut.visible) return; const L = [], hot = this.hoverGi, W = new THREE.Color('#ffffff'); let seen = false;
     for (const g of this.shown) { const h = g.gi === hot; seen = seen || h; L.push({ key: g.gi, g, color: h ? new THREE.Color(g.color).lerp(W, 0.6) : g.color, glow: h ? 0.6 : 0.07, k: h ? 1 : 0.86, x: h ? 0.7 : 0.36 }); }
     if (!seen && hot >= 0) { const g = this.geneOf(hot); if (g) L.push({ key: hot, g, color: new THREE.Color(g.color).lerp(W, 0.6), glow: 0.75, x: 0.55 }); }
-    if (this.mark) { const q = this.mark; L.push({ key: 'mark', g: { bp: (q.a + q.b) / 2, len: q.b - q.a }, min: 24, color: '#ffbe4a', glow: 0.6, x: 0.7 }); } F.light(L);
+    if (this.mark) { const q = this.mark; L.push({ key: 'mark', g: { bp: (q.a + q.b) / 2, len: q.b - q.a }, min: 24, color: '#ffb02e', k: 0.8, glow: 0.1, x: 0.55 }); } F.light(L);
     const H = this.H, len = this.chroms[this.c].len, px = innerHeight * (this.renderer ? this.renderer.getPixelRatio() : 1) / 2 * this.camera.projectionMatrix.elements[5], all = this.inside || this.dnaA > 0.02;
-    const up = Math.max(0.3, Math.abs(new THREE.Vector3(0, 1, 0).applyQuaternion(this.q).y)), half = all ? (this.zoom < 1.3 ? 1e3 : (Math.tan(THREE.MathUtils.degToRad(19)) * (this.camDist / this.zoom + this.R * 3) + this.R * 2.5) / up) : this.cutH + 1, yc = all ? this.group.worldToLocal(this.focus.clone()).y : this.cutY;
+    const up = Math.max(0.3, Math.abs(new THREE.Vector3(0, 1, 0).applyQuaternion(this.q).y)), half = all ? (this.zoom < 1.3 ? 1e3 : (Math.tan(THREE.MathUtils.degToRad(19)) * (this.camDist / this.zoom + this.R * 3) + this.R * 2.5) / up) : this.cutH + 0.75, yc = all ? this.group.worldToLocal(this.focus.clone()).y : this.cutY;
     F.frame(dt, { bp0: (H / 2 - yc - half) / H * len, bp1: (H / 2 - yc + half) / H * len, y: all ? 0 : this.cutY, h: all ? 1e4 : this.cutH, beads: this.beadA || 0, px, wide: 2 * F.r * px / (this.camDist / this.zoom) / (this.renderer ? this.renderer.getPixelRatio() : 1) });
   }
   geneOf(gi) { return (this.byGi || (this.byGi = new Map(this.genes.map((g) => [g.gi, g])))).get(gi); }

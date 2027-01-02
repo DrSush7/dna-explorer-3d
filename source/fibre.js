@@ -52,17 +52,17 @@ const bandMat = (o = {}) => new THREE.ShaderMaterial({ uniforms: { uX: { value: 
   fragmentShader: `uniform float uA, uGlow, uX, uY, uH; varying vec3 vC; varying float vV, vY; varying vec3 vS, vN; ${LIGHT}
     void main(){ ${CUT} float k = sqrt(max(0.0, 1.0 - vV * vV)); vec3 n = normalize(vS * vV + vN * k); gl_FragColor = vec4((lit(vC, n) * (0.35 + 0.65 * k) + vC * uGlow) * uX, uA); }`, side: THREE.DoubleSide, toneMapped: false, ...o });
 // a nucleosome for every 200 letters: five to a point of the thread, in a loose zigzag around its middle line; hash keeps them where they are from frame to frame
-const BEAD = `uniform float uBase, uZ; float hash(float n){ return fract(sin(mod(n, 6971.0) * 12.9898) * 43758.5453); }
+const BEAD = `uniform float uBase, uZ, uY, uH; float hash(float n){ return fract(sin(mod(n, 6971.0) * 12.9898) * 43758.5453); }
   vec3 bead(float k, out float h){ float u = k / 5.0, m = (uBase + float(gl_InstanceID)) * 5.0 + k; vec3 t = normalize(along(u)), r = abs(t.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0), n = normalize(cross(t, r)), b = cross(t, n); h = hash(m);
     float w = mod(m * 2.62, 6.28318) + 1.3 * h; return at(u) + (n * cos(w) + b * sin(w)) * uZ * (0.8 + 0.5 * hash(m + 0.5)); }`;
 const beadMat = (o = {}) => new THREE.ShaderMaterial({ uniforms: { uX: { value: 1 }, uR: { value: 1 }, uPush: { value: 0 }, uPx: { value: 1 }, uLit: { value: 0 }, uCol: { value: new THREE.Color() }, uA: { value: 1 }, uGlow: { value: 0 }, uY: { value: 0 }, uH: { value: 1e4 }, uBase: { value: 0 }, uZ: { value: 0 } },
-  vertexShader: `${CURVE} ${BEAD} void main(){ float h; vec3 p = bead(position.x, h); vec4 m = modelViewMatrix * vec4(p, 1.0); m.xyz += normalize(-m.xyz) * uPush; vC = tone(position.x / 5.0) * (0.88 + 0.24 * h); vY = p.y; gl_Position = projectionMatrix * m; if (c1.a < 0.24 && uLit < 0.5) gl_Position = vec4(2.0, 2.0, 2.0, 1.0); gl_PointSize = 2.0 * uR * uPx / -m.z; }`,
+  vertexShader: `${CURVE} ${BEAD} void main(){ float h; vec3 p = bead(position.x, h); vec4 m = modelViewMatrix * vec4(p, 1.0); m.xyz += normalize(-m.xyz) * uPush; vC = tone(position.x / 5.0) * (0.88 + 0.24 * h); vY = p.y; gl_Position = projectionMatrix * m; if ((c1.a < 0.24 && uLit < 0.5) || abs(vY - uY) > uH) gl_Position = vec4(2.0, 2.0, 2.0, 1.0); gl_PointSize = 2.0 * uR * uPx / -m.z; }`,
   fragmentShader: `uniform float uA, uGlow, uX, uY, uH; varying vec3 vC; varying float vY; ${LIGHT} void main(){ ${CUT} vec2 q = gl_PointCoord * 2.0 - 1.0; q.y = -q.y; float d = dot(q, q); if (d > 1.0) discard; vec3 n = vec3(q, sqrt(1.0 - d)); gl_FragColor = vec4((lit(vC, n) * (0.4 + 0.6 * n.z) + vC * uGlow) * uX, uA); }`, toneMapped: false, ...o });
 const linkMat = (o = {}) => new THREE.ShaderMaterial({ uniforms: beadMat().uniforms, vertexShader: `${CURVE} ${BEAD} void main(){ float h; vec3 p = bead(position.x, h); vec4 m = modelViewMatrix * vec4(p, 1.0); m.xyz += normalize(-m.xyz) * uPush; vC = tone(position.x / 5.0); vY = p.y; gl_Position = projectionMatrix * m; }`,
   fragmentShader: `uniform float uA, uY, uH; varying vec3 vC; varying float vY; void main(){ ${CUT} gl_FragColor = vec4(vC * 0.8, uA); }`, toneMapped: false, ...o });
 // the shape of one piece of thread: k steps along it, two sides
 const band = (k) => { const p = [], x = []; for (let i = 0; i <= k; i++) { p.push(i / k, -1, 0, i / k, 1, 0); if (i) { const a = i * 2 - 2; x.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); } } return [p, x]; };
-const SHAPES = { mid: band(2), near: band(3), bead: [[0, 1, 2, 3, 4].flatMap((k) => [k, 0, 0])], link: [[0, 1, 1, 2, 2, 3, 3, 4, 4, 5].flatMap((k) => [k, 0, 0])] };
+const SHAPES = { mid: band(2), near: band(3), bead: [[0, 1, 2, 3, 4].flatMap((k) => [k, 0, 0])], link: [[0, 1, 2, 3, 4, 5].flatMap((k) => [k, 0, 0]), [0, 1, 1, 2, 2, 3, 3, 4, 4, 5]] };
 
 // one drawn stretch of a thread; it only points into the thread's list, so a stretch costs no memory and can be moved to another gene at once
 class Stretch {
@@ -82,7 +82,7 @@ let MATS = null;
 function materials() {
   if (MATS) return MATS;
   const X = { depthFunc: THREE.GreaterDepth, depthWrite: false, transparent: true, blending: THREE.CustomBlending, blendEquation: THREE.MaxEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor }; // behind other DNA: the brighter colour counts, so many strands behind one another don't add up to a fog
-  const M = MATS = { far: bandMat(), near: bandMat(), lit: bandMat({ transparent: true }), litX: bandMat(X), bead: beadMat(), link: linkMat(), litB: beadMat(), litBX: beadMat(X), scaf: bandMat(X) };
+  const M = MATS = { far: bandMat(), near: bandMat(), lit: bandMat({ transparent: true }), litX: bandMat(X), bead: beadMat(), link: linkMat(), litB: beadMat({ transparent: true }), litBX: beadMat(X), scaf: bandMat(X) };
   for (const k of ['lit', 'litX', 'litB', 'litBX', 'scaf']) M[k].uniforms.uLit.value = 1; M.scaf.uniforms.uCol.value.set('#ffa63d'); M.scaf.uniforms.uX.value = 0.16;
   return M;
 }
@@ -124,7 +124,8 @@ export class FibreView {
   }
   // the points a gene covers; one shorter than 10 kb would hardly be seen and gets 10 kb
   range(g, min = 10) { const c = g.bp / KB, h = Math.max(min, g.len / KB) / 2; const i0 = Math.max(0, Math.min(this.T[0].n - 2, Math.floor(c - h))); return [i0, Math.min(this.T[0].n - 1, Math.max(i0 + 1, Math.ceil(c + h) - 1))]; }
-  slot() { const s = this.pool.pop(); if (s) return s; const o = { A: 0, col: new THREE.Color(), k: [] }; for (const B of this.B) { const q = { lit: new Stretch('mid', B, this.M.lit), litX: new Stretch('mid', B, this.M.litX), litF: new Stretch('mid', B.far, this.M.lit), litFX: new Stretch('mid', B.far, this.M.litX), litB: new Stretch('bead', B, this.M.litB, THREE.Points), litBX: new Stretch('bead', B, this.M.litBX, THREE.Points) }; for (const k in q) { const X = k.endsWith('X'); q[k].o.renderOrder = X ? 3 : 2; q[k].o.onBeforeRender = (r, sc, c, g, m) => { const u = m.uniforms; u.uCol.value.copy(o.col); u.uA.value = X ? 1 : o.A; u.uX.value = X ? o.x * o.A : 1; u.uGlow.value = o.glow; if (u.uBase) u.uBase.value = q[k].i0; m.uniformsNeedUpdate = true; }; this.group.add(q[k].o); } o.k.push(q); } return o; }
+  slot() { const s = this.pool.pop(); if (s) return s; const o = { A: 0, col: new THREE.Color(), k: [] }; for (const B of this.B) { const q = { lit: new Stretch('mid', B, this.M.lit), litX: new Stretch('mid', B, this.M.litX), litF: new Stretch('mid', B.far, this.M.lit), litFX: new Stretch('mid', B.far, this.M.litX), litB: new Stretch('bead', B, this.M.litB, THREE.Points), litBX: new Stretch('bead', B, this.M.litBX, THREE.Points) }; for (const k in q) { const X = k.endsWith('X'); q[k].o.renderOrder = X ? 2 : 3; // first what shines through the plain thread, then what lies open: that stays crisp
+        q[k].o.onBeforeRender = (r, sc, c, g, m) => { const u = m.uniforms; u.uCol.value.copy(o.col); u.uA.value = X ? 1 : o.A; u.uX.value = X ? o.x * o.A : 1; u.uGlow.value = o.glow; if (u.uBase) u.uBase.value = q[k].i0; m.uniformsNeedUpdate = true; }; this.group.add(q[k].o); } o.k.push(q); } return o; }
   // which genes shine: list of { key, g, color, glow, x } (x: how strongly they show through the DNA in front); the others fade
   light(L) {
     const want = new Set(); for (const e of L) { want.add(e.key); let s = this.lit.get(e.key); if (!s) { if (this.lit.size >= MAXLIT) continue; s = this.slot(); s.A = 0; const [a, b] = this.range(e.g, e.min || 10); for (const q of s.k) for (const k in q) { const f = k.startsWith('litF') ? this.K : 1; q[k].i0 = -1; q[k].set(Math.floor(a / f), Math.ceil(b / f)); } s.i = [a, b]; s.far = b - a >= 4 * this.K; this.lit.set(e.key, s); } s.want = 1; s.col.set(e.color).multiplyScalar(e.k || 1); s.glow = e.glow == null ? 0.12 : e.glow; s.x = e.x == null ? 0.3 : e.x; }
