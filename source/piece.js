@@ -64,7 +64,8 @@ export class PieceScene extends RegionScene {
 
   // keep: the same piece again with more data (its bases have arrived): leave the magnifier and the turn where they are
   show(P, { keep = false, at = null } = {}) {
-    this.setAge(null, true); this.setElems(null); this.tickOn = false; this.ticks.visible = false; this.P = P; this.len = Math.max(1, P.len); this.info = { clocks: P.clocks, islands: P.islands, an: null }; this.rna = false; this.seq = null; this.bm = null; this.setScale();
+    this.skyFoot = innerWidth <= 480 ? 4.2 : 2; this.barFoot = P.isEx && P.cd ? 3.75 : 1.0; this.barTall = P.isEx && P.cd ? 1.25 : 1.7;
+    this.setAge(null, true); this.setElems(null); this.setImpact(null); this.tickOn = false; this.ticks.visible = false; this.P = P; this.len = Math.max(1, P.len); this.info = { clocks: P.clocks, islands: P.islands, an: null }; this.rna = false; this.seq = null; this.bm = null; this.setScale();
     this.layer.innerHTML = ''; this.deco.clear(); this.trk.traverse((m) => { if (m.geometry) m.geometry.dispose(); }); this.trk.clear(); this.fit(); this.clearSleeves(); this.lolli = []; this.islandLab = []; this.featLab = []; this.rule = [];
     const L = this.L, TY = this.TY, mk = (cls, html, tag = 'div') => { const el = document.createElement(tag); el.className = cls; el.innerHTML = html; this.layer.appendChild(el); return el; };
     const mat = (c, o = 1) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.35, emissive: c, emissiveIntensity: 0.32, transparent: o < 1, opacity: o });
@@ -214,7 +215,7 @@ export class PieceScene extends RegionScene {
     if (s === this.s && this.roll) this.refresh(s);
     if (s !== this.s) { const first = this.s == null; this.s = s; this.refresh(s); if (this.onPos) this.onPos(first); }
     this.helix.position.x = -frac * this.dx; this.rotBase = Math.sin(this.t * 0.5) * 0.1; this.noRoll = !!P.isEx; this.stepTf(dt); this.helix.rotation.x = this.rotBase + this.tfRoll; this.helix.updateMatrixWorld(); this.tagTf();
-    this.stepAge(P.isEx ? 0.45 : 0.24); this.stepElems(); this.vees.lay(this.veeL, cam);
+    this.stepAge(P.isEx ? 0.45 : 0.24); this.stepElems(); this.stepImpact(); this.vees.lay(this.veeL, cam);
     // the magnifier on the overview
     const lim = this.L / 2 + 1.55, xa = cl(this.tx(this.c - this.N / 2 - 0.5), -lim, lim), xb = cl(this.tx(this.c + this.N / 2 - 0.5), -lim, lim), w = Math.max(0.2, xb - xa), xc = (xa + xb) / 2;
     this.lens.scale.x = this.lensEdge.scale.x = w; this.lens.position.x = this.lensEdge.position.x = xc;
@@ -256,7 +257,7 @@ export class PieceScene extends RegionScene {
     if (this.hoverAge >= 0 && p) { this.hover = 0; this.tip.style.display = 'block'; this.tip.innerHTML = this.age.tip(this.hoverAge); this.tip.style.transform = `translate(${Math.max(8, Math.min(p.x + 16, innerWidth - this.tip.offsetWidth - 8))}px,${p.y + 14}px)`; }
     else if (this.hover >= 0) {
       const o = this.hover, q = this.nearBend(o), ctx = P.base(o) ? P.text(Math.max(0, o - 4), Math.min(P.len, o + 5)) : '', f = P.feats.find((f) => f.k !== 'junc' && o >= f.o - 1 && o <= f.o + f.len), r = P.cd && P.prot ? residue(P, P.codon(o)) : null;
-      this.tip.style.display = 'block'; this.tip.innerHTML = `<b>${P.free ? `${P.chr}:${P.pos(o).toLocaleString()}` : `Base ${(o + 1).toLocaleString()} of ${P.len.toLocaleString()}`}</b>${f ? `<span>${f.label}</span><br>` : r ? `<span>${r.n} ${P.codon(o) + 1}</span><br>` : ''}${this.elLine(o)}${q ? `<span>${Math.round(q.deg)}° bend at ${(P.free ? P.pos(q.o) : q.o + 1).toLocaleString()}</span><br>` : ''}<span>${ctx ? `<span class="mono">${ctx}</span> · ` : ''}click or drag to move the magnifier</span>`;
+      this.tip.style.display = 'block'; this.tip.innerHTML = `<b>${P.free ? `${P.chr}:${P.pos(o).toLocaleString()}` : `Base ${(o + 1).toLocaleString()} of ${P.len.toLocaleString()}`}</b>${f ? `<span>${f.label}</span><br>` : r ? `<span>${r.n} ${P.codon(o) + 1}</span><br>` : ''}${this.elLine(o)}${this.impLine(o)}${q ? `<span>${Math.round(q.deg)}° bend at ${(P.free ? P.pos(q.o) : q.o + 1).toLocaleString()}</span><br>` : ''}<span>${ctx ? `<span class="mono">${ctx}</span> · ` : ''}click or drag to move the magnifier</span>`;
       const tw = this.tip.offsetWidth; this.tip.style.transform = `translate(${Math.max(8, Math.min(p.x + 16, innerWidth - (innerWidth > 760 ? this.panel || 0 : 0) - tw - 8))}px,${p.y + 14}px)`;
     } else if (p && this.hoverB != null) {
       const o = this.hoverB, b = P.base(o), h = `<b>${b}–${COMP[b]} · ${P.free ? P.pos(o).toLocaleString() : `base ${(o + 1).toLocaleString()}`}</b><span>click to see its atoms</span>`; this.tip.style.display = 'block'; if (this.tip.innerHTML !== h) this.tip.innerHTML = h; this.tip.style.transform = `translate(${p.x + 14}px,${p.y - 58}px)`;

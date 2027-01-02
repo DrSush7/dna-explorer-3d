@@ -1,6 +1,9 @@
 // Gene regions, shared helpers and the level-5 exon scene. (Level 4 is in genescene.js.)
 import * as THREE from 'three';
 import { Beads } from './beads.js';
+import { Trough, spans } from './elscene.js';
+import { Skyline } from './impactscene.js';
+import { TYPES, elName } from './elements.js';
 
 export const RCOL = { promoter: '#5ee08a', utr5: '#9fd8ff', cds: '#3fa0ff', utr3: '#9fd8ff', body: '#c58bff', terminator: '#ff6b6b' };
 export const RNAME = { promoter: 'Promoter', utr5: '5′ UTR', cds: 'Coding region', utr3: '3′ UTR', body: 'Transcribed region', terminator: 'Termination region' };
@@ -102,7 +105,7 @@ export class ExonScene {
     this.scene = new THREE.Scene(); this.scene.background = new THREE.Color('#03142a');
     this.camera = new THREE.PerspectiveCamera(36, innerWidth / innerHeight, 0.1, 400);
     lights(this.scene);
-    this.root = new THREE.Group(); this.scene.add(this.root); this.beads = new Beads(this.scene, 160); this.beads.tall = 5.2; this.age = null; this.hoverAge = -1;
+    this.root = new THREE.Group(); this.scene.add(this.root); this.beads = new Beads(this.scene, 160); this.beads.tall = 5.2; this.tr = new Trough(this.scene, 1200); this.sky = new Skyline(this.scene, 2400); this.E = null; this.elSel = null; this.hoverEl = null; this.I = null; this.age = null; this.hoverAge = -1;
     this.t = 0; this.pointer = null; this.hover = -1; this.sel = -1; this.splice = 0; this.spliceT = 0; this.pan = 0; this.panT = 0;
     this.turn = new Turntable(); this.camBase = new THREE.Vector3(0, 3, 40);
     this.ray = new THREE.Raycaster(); this.ndc = new THREE.Vector2();
@@ -117,7 +120,7 @@ export class ExonScene {
   }
   show(g, st, color) {
     this.fit(); this.root.clear(); this.layer.innerHTML = '';
-    this.g = g; this.ex = exonModel(g, st); this.st = st; this.setAge(null);
+    this.g = g; this.ex = exonModel(g, st); this.st = st; this.setAge(null); this.setElems(null); this.setImpact(null); this.elSel = null;
     const n = this.ex.length;
     // genomic layout (transcription order): exon widths by length (floored), introns log-compressed
     const plus = st.strand === 1;
@@ -176,6 +179,18 @@ export class ExonScene {
   setSplice(on) { this.spliceT = on ? 1 : 0; }
   // measured CpGs and their methylation at the age on the slider (see ageing.js). Their places: piece number + how far along it
   setAge(A) { this.age = A; this.beads.set(A); this.hoverAge = -1; }
+  // regulatory elements (elements.js) under the DNA, and the predicted impact (impact.js) above the exons. Places as above
+  setElems(E) { this.E = E && E.length ? E : null; this.hoverEl = null; if (!this.E) this.tr.hide(); }
+  selElem(e) { this.elSel = e; }
+  // L: [place, highest score of that letter, …]. Kept as columns along each exon, the highest score in each
+  setImpact(L) { this.I = null; if (!L || !L.length || !this.parts) { this.sky.hide(); return; } const C = this.parts.map((q) => new Float32Array(Math.max(3, Math.min(400, Math.round(q.gw * 14), q.e.len))).fill(-1)); for (let i = 0; i < L.length; i += 2) { const q = Math.floor(L[i]); if (q & 1) continue; const c = C[q >> 1]; if (!c) continue; const k = Math.min(c.length - 1, Math.floor((L[i] - q) * c.length)); if (L[i + 1] > c[k]) c[k] = L[i + 1]; } this.I = C; }
+  placeX(o) { const p = Math.min(this.parts.length * 2 - 2, Math.floor(o)), f = Math.min(1, o - p), q = this.parts[p >> 1]; if (!q) return null; return p & 1 ? (q.arc ? q.arc.position.x + f * q.arc.scale.x : null) : q.grp.position.x + (f - 0.5) * (q.wNow || 0); }
+  stepLayers(vis, spliced) {
+    if (!this.E && !this.I) return; const fr = (x, p, t, u) => { p.set(x, 0, 0); t.set(1, 0, 0); u.set(0, 1, 0); }, R = this.total / 2 + 3; let lo = Infinity, hi = -Infinity; for (let i = 0; i <= 160; i++) { const x = (i / 80 - 1) * R; if (vis(x) > 0.4) { lo = Math.min(lo, x); hi = Math.max(hi, x); } }
+    this.spansL = []; if (this.E) { this.tr.begin(); if (!spliced && hi > lo) for (const s of spans(this.E, (q) => [this.placeX(q.t0), this.placeX(q.t1)], lo, hi, 0.22, this.elSel)) { const a = Math.max(lo, s.a), b = Math.min(hi, s.b); if (b <= a) continue; this.tr.add(s.q.e, a, b, fr, { rad: 1.25, half: 0.9, tilt: 0.3, step: 1, hot: !!this.elSel && s.q.e.acc === this.elSel.acc }); this.spansL.push([a, b, s.q.e]); } this.tr.end(this.t); }
+    if (this.I) { this.sky.begin(); this.I.forEach((c, i) => { const q = this.parts[i], x0 = q.grp.position.x - q.wNow * 0.49, w = q.wNow * 0.98 / c.length; if (x0 + q.wNow < lo || x0 > hi) return; const S = []; for (let k = 0; k < c.length; k++) if (c[k] >= 0 && x0 + k * w >= lo && x0 + (k + 1) * w <= hi) S.push({ x0: x0 + k * w, x1: x0 + (k + 1) * w, v: c[k] }); this.sky.lay(S, fr, 1.05, 2.4); for (const s of [20, 30]) this.sky.line(Math.max(lo, x0), Math.min(hi, x0 + q.wNow * 0.98), s, fr, 1.05, 2.4, 99); }); this.sky.end(); }
+  }
+  elAt(x, y) { if (!this.spansL || !this.spansL.length || !this.E) return null; const a = this._ea || (this._ea = new THREE.Vector3()); let b = null, bd = 9; for (const [x0, x1, e] of this.spansL) { const [p, q] = px(a.set(x0, -1.1, 0), this.camera), [r] = px(a.set(x1, -1.1, 0), this.camera), [, t] = px(a.set((x0 + x1) / 2, -0.75, 0), this.camera), [, z] = px(a.set((x0 + x1) / 2, -1.45, 0), this.camera); if (y < t || y > z) continue; const d = x < p ? p - x : x > r ? x - r : 0; if (d < bd) { bd = d; b = e; } } return b; }
   stepAge(vis) {
     if (!this.age) return; const X = (o) => { const p = Math.floor(o), f = o - p, q = this.parts[p >> 1]; if (!q) return null; if (!(p & 1)) return q.grp.position.x + (f - 0.5) * (q.wNow || 0); return this.splice > 0.3 || !q.arc ? null : q.arc.position.x + f * q.arc.scale.x; };
     const p = this.pointer, U = this._au || (this._au = new THREE.Vector3(0, 1, 0)), f = this._af || (this._af = new THREE.Vector3()); this.beads.choose((o) => { const x = X(o); return x == null || vis(x) < 0.5 ? null : x; }, -this.total, this.total, 0.34);
@@ -208,7 +223,7 @@ export class ExonScene {
     const h = this.ray.intersectObjects(objs, false)[0];
     return h ? h.object.userData.ei : -1;
   }
-  click(x, y) { if (!this.parts) return; if (this.age) { const k = this.beads.hit(x, y, this.camera); if (k >= 0 && this.onAge) { this.onAge(k); return; } } const i = this.pick(x, y); if (i >= 0) { this.onPiece(i * 2); return; } const j = this.pickIntron(x, y); if (j >= 0) this.onPiece(j * 2 + 1); }
+  click(x, y) { if (!this.parts) return; if (this.age) { const k = this.beads.hit(x, y, this.camera); if (k >= 0 && this.onAge) { this.onAge(k); return; } } const el = this.elAt(x, y); if (el && this.onElem) { this.onElem(el); return; } const i = this.pick(x, y); if (i >= 0) { this.onPiece(i * 2); return; } const j = this.pickIntron(x, y); if (j >= 0) this.onPiece(j * 2 + 1); }
   update(dt, panelOpen) {
     this.t += dt; if (!this.parts) return; // the first gene's exons are still loading
     if (this._panel !== this.panel) this.fit();
@@ -218,7 +233,7 @@ export class ExonScene {
     const off = panelOpen && innerWidth > 900 ? 6.2 : 0;
     this.camBase.lerp(_tb.set(this.pan + off * 0.4 + Math.sin(this.t * 0.25) * 1.2, 5, this.dist), 0.06);
     this.turn.update(dt); this.turn.apply(this.camera, this.camBase, _tl.set(this.pan + off, 0, 0), _tc.set(this.pan, 0, 0));
-    const p = this.pointer; this.hover = p ? this.pick(p.x, p.y) : -1; this.hoverI = p && this.hover < 0 ? this.pickIntron(p.x, p.y) : -1;
+    const p = this.pointer; this.hoverEl = p ? this.elAt(p.x, p.y) : null; this.hover = p && !this.hoverEl ? this.pick(p.x, p.y) : -1; this.hoverI = p && this.hover < 0 && !this.hoverEl ? this.pickIntron(p.x, p.y) : -1;
     const V = (x, y) => new THREE.Vector3(x, y, 0);
     let minX = Infinity, maxX = -Infinity;
     // a row longer than the free width fades out before the info card and at the left edge, instead of running under them
@@ -243,7 +258,7 @@ export class ExonScene {
         const [ga] = px(V(x0, 0), this.camera), [gb] = px(V(x1, 0), this.camera);
         el.style.opacity = pt.arc.material.opacity * (gb - ga > 58 || lit ? 1 : 0); el.classList.toggle('hot', lit);
       }
-      const [ex, ey] = px(V(x, -1.4), this.camera), [exa] = px(V(x - w / 2, 0), this.camera), [exb] = px(V(x + w / 2, 0), this.camera);
+      const [ex, ey] = px(V(x, this.E ? -1.75 : -1.4), this.camera), [exa] = px(V(x - w / 2, 0), this.camera), [exb] = px(V(x + w / 2, 0), this.camera);
       const el = this.exLab[i]; el.style.transform = `translate(${ex}px,${ey}px) translate(-50%,0)`;
       const wpx = exb - exa, tx = wpx > 46 || hot ? `Exon ${i + 1}` : `${i + 1}`; if (el._t !== tx) el.textContent = el._t = tx;
       el.style.display = wpx > 6 || hot ? 'block' : 'none'; el.style.zIndex = hot ? 1 : ''; el.style.opacity = av; el.classList.toggle('hot', hot);
@@ -261,9 +276,10 @@ export class ExonScene {
     const [e5x, e5y] = px(V(minX - (ease ? 1.3 : 3.8) - (this.age && this.beads.Z && !ease ? 1.7 : 0.6), this.age && this.beads.Z && !ease ? 0 : 0.9), this.camera), [e3x, e3y] = px(V(maxX + (ease ? 5.8 : 3.8) + 0.6, 0.9), this.camera);
     this.end5.style.transform = `translate(${e5x}px,${e5y}px) translate(-50%,-50%)`; this.end3.style.transform = `translate(${e3x}px,${e3y}px) translate(-50%,-50%)`; this.end3.style.opacity = this.panel && e3x > innerWidth - 410 ? 0 : 1;
     const [tx, ty] = px(V(this.pan + off, this.age && this.beads.Z ? 3.1 + this.beads.top(0) : 6.2), this.camera);
-    this.title.style.transform = `translate(${tx}px,${ty}px) translate(-50%,0)`;
+    this.title.style.transform = `translate(${tx}px,${ty}px) translate(-50%,${innerWidth <= 760 ? '-75%' : '0'})`;
     this.title.textContent = ease > 0.5 ? 'Mature mRNA — introns spliced out, exons joined (widths compressed)' : `Gene as written in DNA — ${this.ex.length} exon${this.ex.length > 1 ? 's' : ''}, ${this.introns.length} intron${this.introns.length === 1 ? '' : 's'} (lengths compressed)${this.lim > 0.5 ? ' · scroll to move along it' : ''}`;
-    this.stepAge(vis); if (this.hoverAge >= 0 && p) { this.tip.style.display = 'block'; this.tip.style.transform = `translate(${p.x + 16}px,${p.y + 14}px)`; this.tip.innerHTML = this.age.tip(this.hoverAge); this.hover = Math.max(0, this.hover); }
+    this.stepAge(vis); this.stepLayers(vis, ease > 0.15); if (this.hoverEl && this.hoverAge < 0 && p) { this.hover = Math.max(0, this.hover); this.tip.style.display = 'block'; this.tip.style.transform = `translate(${p.x + 16}px,${p.y + 14}px)`; this.tip.innerHTML = `<b style="color:${TYPES[this.hoverEl.t].col}">${elName(this.hoverEl)}</b><span>${fmt(this.hoverEl.e - this.hoverEl.s + 1)} · click for its card</span>`; }
+    else if (this.hoverAge >= 0 && p) { this.tip.style.display = 'block'; this.tip.style.transform = `translate(${p.x + 16}px,${p.y + 14}px)`; this.tip.innerHTML = this.age.tip(this.hoverAge); this.hover = Math.max(0, this.hover); }
     else if (this.hover >= 0 && p) {
       const e = this.ex[this.hover];
       this.tip.style.display = 'block'; this.tip.style.transform = `translate(${p.x + 16}px,${p.y + 14}px)`;

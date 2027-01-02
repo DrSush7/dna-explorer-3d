@@ -5,6 +5,8 @@
 import * as THREE from 'three';
 import { Binders, grooveFrame, pickPlaces } from './tfscene.js';
 import { Trough, spans } from './elscene.js';
+import { Skyline } from './impactscene.js';
+import { ink as impCol, topShare } from './impact.js';
 import { TYPES, elName } from './elements.js';
 import { RCOL, Turntable } from './anatomy.js';
 import { Beads } from './beads.js';
@@ -230,12 +232,22 @@ export class RegionScene {
     this.scene.add(this.callout);
     this.helixHalo = new THREE.Mesh(new THREE.CylinderGeometry(this.Rh + 0.9, this.Rh + 0.9, N * this.dx + 1.2, 40, 1, true), new THREE.MeshBasicMaterial({ color: '#bfe8ff', transparent: true, opacity: 0.03, side: THREE.BackSide, depthWrite: false }));
     this.helixHalo.rotation.z = Math.PI / 2; this.helixHalo.position.y = this.HY; this.scene.add(this.helixHalo);
-    this.tfs = new Binders(this.helix); this.tfSel = null; this.tfRoll = 0; this.tfTags = []; this.vees = new Vees(this.scene, 90, 0.05); this.veeL = []; this.beads = new Beads(this.scene, 120); this.beads.tall = 3; this.age = null; this.hoverAge = -1; this.E = null; this.elSel = null; this.elD = false; this.trA = new Trough(this.scene, 900); this.trB = new Trough(this.scene, 260);
+    this.tfs = new Binders(this.helix); this.tfSel = null; this.tfRoll = 0; this.tfTags = []; this.vees = new Vees(this.scene, 90, 0.05); this.veeL = []; this.beads = new Beads(this.scene, 120); this.beads.tall = 3; this.age = null; this.hoverAge = -1; this.E = null; this.elSel = null; this.elD = false; this.trA = new Trough(this.scene, 900); this.trB = new Trough(this.scene, 260); this.I = null; this.skyA = new Skyline(this.scene, 1200); this.skyB = new Skyline(this.scene, 220); this.skyFoot = 2.0; this.skyTall = 2.6; this.barFoot = 1.0;
     this.fit();
   }
   // regulatory elements (elements.js): [{ e, segs: [[first, last offset], …] }] by place along the part; null = layer off
   setElems(E) { this.E = E && E.length ? E : null; this.elD = true; if (!this.E) { this.trA.hide(); this.trB.hide(); } }
   selElem(e) { this.elSel = e; this.elD = true; }
+  // predicted impact (impact.js): { top: highest score of each letter, −1 = none; three: (offset) => [{ to, v }] }; null = layer off
+  setImpact(I) { this.I = I || null; this.skyD = true; if (!this.I) { this.skyA.hide(); this.skyB.hide(); } }
+  impLine(o) { if (!this.I) return ''; const T = this.I.three(o); if (!T || !T.length) return ''; const m = Math.max(...T.map((q) => q.v)); return `<span>Impact ${T.map((q) => `<b class="impt" style="color:${impCol(q.v)}">${q.to} ${q.v.toFixed(1)}</b>`).join(' ')} · ${topShare(m)}</span><br>`; }
+  stepImpact() {
+    if (!this.I) return; const top = this.I.top, h = this.L / 2;
+    if (this.skyD) { this.skyD = false; const n = 900, D = this.L / n, V = new Float32Array(n).fill(-1); for (let o = 0; o < top.length; o++) { if (top[o] < 0) continue; const a = Math.max(0, Math.floor((this.tx(o - 0.5) + h) / D)), b = Math.min(n - 1, Math.max(a, Math.ceil((this.tx(o + 0.5) + h) / D) - 1)); for (let j = a; j <= b; j++) if (top[o] > V[j]) V[j] = top[o]; }
+      const S = []; V.forEach((v, j) => { if (v >= 0) S.push({ x0: j * D - h, x1: (j + 1) * D - h, v }); }); const fr = (x, p, t, u) => { p.set(x, this.TY, 0); t.set(1, 0, 0); u.set(0, 1, 0); }; this.skyA.begin(); for (const s of [20, 30]) this.skyA.line(-h, h, s, fr, this.skyFoot, this.skyTall); this.skyA.lay(S, fr, this.skyFoot, this.skyTall); this.skyA.end(); }
+    const N = this.N, s = this.s, M = this.helix.matrixWorld, A = this.slotA, v = this._ev || (this._ev = new THREE.Vector3()), at = (u, p) => { const i = Math.max(0, Math.min(N - 2, Math.floor(u))); return p.lerpVectors(A[i], A[i + 1], u - i).applyMatrix4(M); }, fr = (u, p, t, up) => { at(u - 0.5, v); at(u + 0.5, t).sub(v).normalize(); at(u, p); up.set(0, 1, 0).addScaledVector(t, -t.y).normalize(); }, w = A[0].distanceTo(A[1]) * 0.24;
+    this.skyB.begin(); for (let i = 0; i < N; i++) { const T = this.I.three(Math.round(s) + i); if (T && T.length) this.skyB.bars(i, T, fr, this.Rh + this.barFoot, this.barTall || 1.7, w); } this.skyB.end();
+  }
   elAtO(o) { if (!this.E) return null; const w = Math.max(0, this.len / this.L * 0.09); let b = null, bd = w + 0.01; for (const q of this.E) for (const [a, z] of q.segs) { const d = o < a ? a - o : o > z ? o - z : 0; if (d < bd) { bd = d; b = q.e; } } return b; }
   elLine(o) { const e = this.elAtO(o); return e ? `<span style="color:${TYPES[e.t].col}">${elName(e)}</span><br>` : ''; }
   stepElems() {
@@ -300,7 +312,7 @@ export class RegionScene {
       this.bm.sites.forEach((x) => info.an.feats.push({ o: x.o, len: 0, k: 'bend', deg: x.deg, label: `Bend ${Math.round(x.deg)}°`, major: top.includes(x.o) }));
     }
     if (!this.bm && this.bent) this.straighten();
-    this.setAge(null, true); this.setElems(null); this.layer.innerHTML = ''; this.deco.clear(); this.fit();
+    this.setAge(null, true); this.setElems(null); this.setImpact(null); this.layer.innerHTML = ''; this.deco.clear(); this.fit();
     const col = new THREE.Color(RCOL[info.part] || '#9fd8ff');
     this.track.material.color.copy(col); this.track.material.emissive.copy(col);
     this.bb[1].visible = this.rungB.visible = !this.rna;
@@ -530,7 +542,7 @@ export class RegionScene {
     this.helix.position.x = -frac * this.dx;
     this.rotBase = (this.bm ? 0 : s * this.twist) + Math.sin(this.t * 0.5) * (this.bm ? 0.12 : 0.25); this.stepTf(dt); this.helix.rotation.x = this.rotBase + this.tfRoll;
     this.helix.updateMatrixWorld();
-    this.stepAge(0.24); this.stepElems(); this.tagTf(); this.vees.lay(this.veeL, this.camera);
+    this.stepAge(0.24); this.stepElems(); this.stepImpact(); this.tagTf(); this.vees.lay(this.veeL, this.camera);
     // lens + callout
     let w = Math.max(0.16, this.N / this.len * this.L), xc = -this.L / 2 + (this.c / this.len) * this.L;
     if (this.len <= this.N) { w = this.L + 0.5; xc = 0; }
@@ -586,7 +598,7 @@ export class RegionScene {
           cpg = `<span>CpG at ${at} · ${v >= 0 ? Math.round(v * 100) + '% methylated in the reference' : 'no reference data here'}</span>`;
         }
       }
-      this.tip.innerHTML = `<b>${rel}</b>${cpg}${this.elLine(o)}<span>${ctx ? `<span class="mono">${ctx}</span> · ` : ''}click to move the magnifier here</span>`;
+      this.tip.innerHTML = `<b>${rel}</b>${cpg}${this.elLine(o)}${this.impLine(o)}<span>${ctx ? `<span class="mono">${ctx}</span> · ` : ''}click to move the magnifier here</span>`;
     } else if (p && this.hoverB != null) {
       const o = this.hoverB, b = this.seq[o], h = `<b>${this.rna ? b.replace('T', 'U') : `${b}–${{ A: 'T', T: 'A', G: 'C', C: 'G' }[b] || 'N'}`} · ${this.part === 'promoter' ? `${(o - this.len).toLocaleString()} from the start` : this.part === 'terminator' ? `+${(o + 1).toLocaleString()} past the end` : `base ${(o + 1).toLocaleString()}`}</b><span>click to see its atoms${this.rna ? ' in the DNA' : ''}</span>`; this.tip.style.display = 'block'; if (this._bt !== h) { this._bt = h; } this.tip.innerHTML = h; this.tip.style.transform = `translate(${p.x + 14}px,${p.y - 58}px)`;
     } else this.tip.style.display = 'none';
