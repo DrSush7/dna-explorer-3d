@@ -56,7 +56,7 @@ const BEAD = `uniform float uBase, uZ; float hash(float n){ return fract(sin(mod
   vec3 bead(float k, out float h){ float u = k / 5.0, m = (uBase + float(gl_InstanceID)) * 5.0 + k; vec3 t = normalize(along(u)), r = abs(t.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0), n = normalize(cross(t, r)), b = cross(t, n); h = hash(m);
     float w = mod(m * 2.62, 6.28318) + 1.3 * h; return at(u) + (n * cos(w) + b * sin(w)) * uZ * (0.8 + 0.5 * hash(m + 0.5)); }`;
 const beadMat = (o = {}) => new THREE.ShaderMaterial({ uniforms: { uX: { value: 1 }, uR: { value: 1 }, uPush: { value: 0 }, uPx: { value: 1 }, uLit: { value: 0 }, uCol: { value: new THREE.Color() }, uA: { value: 1 }, uGlow: { value: 0 }, uY: { value: 0 }, uH: { value: 1e4 }, uBase: { value: 0 }, uZ: { value: 0 } },
-  vertexShader: `${CURVE} ${BEAD} void main(){ float h; vec3 p = bead(position.x, h); vec4 m = modelViewMatrix * vec4(p, 1.0); m.xyz += normalize(-m.xyz) * uPush; vC = tone(position.x / 5.0) * (0.88 + 0.24 * h); vY = p.y; gl_Position = projectionMatrix * m; gl_PointSize = 2.0 * uR * uPx / -m.z; }`,
+  vertexShader: `${CURVE} ${BEAD} void main(){ float h; vec3 p = bead(position.x, h); vec4 m = modelViewMatrix * vec4(p, 1.0); m.xyz += normalize(-m.xyz) * uPush; vC = tone(position.x / 5.0) * (0.88 + 0.24 * h); vY = p.y; gl_Position = projectionMatrix * m; if (c1.a < 0.24 && uLit < 0.5) gl_Position = vec4(2.0, 2.0, 2.0, 1.0); gl_PointSize = 2.0 * uR * uPx / -m.z; }`,
   fragmentShader: `uniform float uA, uGlow, uX, uY, uH; varying vec3 vC; varying float vY; ${LIGHT} void main(){ ${CUT} vec2 q = gl_PointCoord * 2.0 - 1.0; q.y = -q.y; float d = dot(q, q); if (d > 1.0) discard; vec3 n = vec3(q, sqrt(1.0 - d)); gl_FragColor = vec4((lit(vC, n) * (0.4 + 0.6 * n.z) + vC * uGlow) * uX, uA); }`, toneMapped: false, ...o });
 const linkMat = (o = {}) => new THREE.ShaderMaterial({ uniforms: beadMat().uniforms, vertexShader: `${CURVE} ${BEAD} void main(){ float h; vec3 p = bead(position.x, h); vec4 m = modelViewMatrix * vec4(p, 1.0); m.xyz += normalize(-m.xyz) * uPush; vC = tone(position.x / 5.0); vY = p.y; gl_Position = projectionMatrix * m; }`,
   fragmentShader: `uniform float uA, uY, uH; varying vec3 vC; varying float vY; void main(){ ${CUT} gl_FragColor = vec4(vC * 0.8, uA); }`, toneMapped: false, ...o });
@@ -78,32 +78,49 @@ class Stretch {
     this.g.instanceCount = n;
   }
 }
+let MATS = null;
+function materials() {
+  if (MATS) return MATS;
+  const X = { depthFunc: THREE.GreaterDepth, depthWrite: false, transparent: true, blending: THREE.CustomBlending, blendEquation: THREE.MaxEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor }; // behind other DNA: the brighter colour counts, so many strands behind one another don't add up to a fog
+  const M = MATS = { far: bandMat(), near: bandMat(), lit: bandMat({ transparent: true }), litX: bandMat(X), bead: beadMat(), link: linkMat(), litB: beadMat(), litBX: beadMat(X), scaf: bandMat(X) };
+  for (const k of ['lit', 'litX', 'litB', 'litBX', 'scaf']) M[k].uniforms.uLit.value = 1; M.scaf.uniforms.uCol.value.set('#ffa63d'); M.scaf.uniforms.uX.value = 0.16;
+  return M;
+}
+// one tiny piece for every material, never seen: the page compiles what it finds in its scenes while nothing else is going on
+export function seeds() {
+  const g = new THREE.Group(), M = materials(), B = { n: 3, shapes: {}, pos: new THREE.InstancedInterleavedBuffer(new Float32Array(18), 3, 1), col: new THREE.InstancedInterleavedBuffer(new Uint8Array(16), 4, 1) };
+  for (const k in M) { const q = new Stretch(k === 'link' ? 'link' : k.includes('B') || k === 'bead' ? 'bead' : 'mid', B, M[k], k === 'link' ? THREE.LineSegments : k.includes('B') || k === 'bead' ? THREE.Points : THREE.Mesh); q.set(0, 1); g.add(q.o); } g.visible = false; return g;
+}
 const srgb = (c) => [c.r, c.g, c.b].map((v) => Math.sqrt(Math.max(0, v)) * 255); // the shader squares it again
 const MAXLIT = 48;
 export class FibreView {
   // threads: the two chromatids; axis(k, t): { x, r } of chromatid k at the share t of its length; H: its length as drawn
   constructor({ threads, H, axis, stain }) {
     this.T = threads; this.H = H; this.group = new THREE.Group(); const a = this.a = threads[0].a; this.r = a * THREAD; this.stain = stain;
+    const NT = 2048, AX = [0, 1].map((k) => { const A = new Float32Array(NT * 2 + 2); for (let i = 0; i <= NT; i++) { const f = axis(k, i / NT); A[i * 2] = f.x; A[i * 2 + 1] = f.r; } return A; }); this.axis = (k, y) => { const i = Math.min(NT, Math.max(0, Math.round((0.5 - y / H) * NT))) * 2; return [AX[k][i], AX[k][i + 1]]; };
     const shapes = {}; this.B = threads.map((T, k) => {
+      const A = AX[k];
       const col = new Uint8Array((T.n + 1) * 4), sh = new Uint8Array(T.n); // how deep each point lies: the middle is dark
-      for (let i = 0; i < T.n; i++) { const j = (i + 1) * 3, f = axis(k, (H / 2 - T.P[j + 1]) / H), q = Math.hypot(T.P[j] - f.x, T.P[j + 2]) / Math.max(1e-3, f.r), t = Math.min(1, Math.max(0, (q - 0.5) / 0.42)); sh[i] = 255 * (0.2 + 0.8 * t * t * (3 - 2 * t)); }
+      for (let i = 0; i < T.n; i++) { const j = (i + 1) * 3, e = Math.min(NT, Math.max(0, Math.round((0.5 - T.P[j + 1] / H) * NT))) * 2, x = T.P[j] - A[e], z = T.P[j + 2], q = Math.sqrt(x * x + z * z) / Math.max(1e-3, A[e + 1]), t = Math.min(1, Math.max(0, (q - 0.5) / 0.42)); sh[i] = 255 * (0.2 + 0.8 * t * t * (3 - 2 * t)); }
       const K = this.K = Math.max(2, Math.round(T.n / 45000) + 1), m = Math.ceil(T.n / K), D = new Float32Array((m + 3) * 3); let L = 0;
-      for (let i = 0; i < m; i++) { let c = 0; for (let q = i * K; q < Math.min(T.n, i * K + K); q++, c++) for (let d = 0; d < 3; d++) D[(i + 1) * 3 + d] += T.P[(q + 1) * 3 + d]; for (let d = 0; d < 3; d++) D[(i + 1) * 3 + d] /= c; if (i) L += Math.hypot(D[i * 3 + 3] - D[i * 3], D[i * 3 + 4] - D[i * 3 + 1], D[i * 3 + 5] - D[i * 3 + 2]); } for (let d = 0; d < 3; d++) { D[d] = D[3 + d]; D[(m + 1) * 3 + d] = D[(m + 2) * 3 + d] = D[m * 3 + d]; }
+      const P = T.P; for (let i = 0, j = 3; i < m; i++) { const e = Math.min(T.n, i * K + K) * 3 + 3, w = 3 / (e - j); let x = 0, y = 0, z = 0; for (; j < e; j += 3) { x += P[j]; y += P[j + 1]; z += P[j + 2]; } const o = i * 3 + 3; D[o] = x *= w; D[o + 1] = y *= w; D[o + 2] = z *= w; if (i) { x -= D[o - 3]; y -= D[o - 2]; z -= D[o - 1]; L += Math.sqrt(x * x + y * y + z * z); } } for (let d = 0; d < 3; d++) { D[d] = D[3 + d]; D[(m + 1) * 3 + d] = D[(m + 2) * 3 + d] = D[m * 3 + d]; }
       this.rFar = this.r * Math.sqrt(T.n * STEP * a / L);
       const far = { n: m, shapes, pos: new THREE.InstancedInterleavedBuffer(D, 3, 1), col: new THREE.InstancedInterleavedBuffer(new Uint8Array((m + 1) * 4), 4, 1) };
-      return { n: T.n, sh, far, shapes, pos: new THREE.InstancedInterleavedBuffer(T.P, 3, 1), col: new THREE.InstancedInterleavedBuffer(col, 4, 1) };
+      const SP = new Float32Array((T.S.length + 3) * 3); for (let i = 0; i < T.S.length + 3; i++) SP.set(T.S[Math.min(T.S.length - 1, Math.max(0, i - 1))], i * 3);
+      const scaf = { n: T.S.length, shapes, pos: new THREE.InstancedInterleavedBuffer(SP, 3, 1), col: new THREE.InstancedInterleavedBuffer(new Uint8Array((T.S.length + 1) * 4).fill(255), 4, 1) };
+      return { n: T.n, sh, far, scaf, shapes, pos: new THREE.InstancedInterleavedBuffer(T.P, 3, 1), col: new THREE.InstancedInterleavedBuffer(col, 4, 1) };
     });
-    const X = { depthFunc: THREE.GreaterDepth, depthWrite: false, transparent: true, blending: THREE.CustomBlending, blendEquation: THREE.MaxEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor }; // behind other DNA: the brighter colour counts, so many strands behind one another don't add up to a fog
-    this.M = { far: bandMat(), near: bandMat(), lit: bandMat({ transparent: true }), litX: bandMat(X), bead: beadMat(), link: linkMat(), litB: beadMat(), litBX: beadMat(X) };
-    this.M.lit.uniforms.uLit.value = this.M.litX.uniforms.uLit.value = this.M.litB.uniforms.uLit.value = this.M.litBX.uniforms.uLit.value = 1;
+    this.M = materials();
     this.S = this.B.map((B) => { const s = { far: new Stretch('mid', B.far, this.M.far), near: new Stretch('near', B, this.M.near), bead: new Stretch('bead', B, this.M.bead, THREE.Points), link: new Stretch('link', B, this.M.link, THREE.LineSegments) }; for (const k in s) { this.group.add(s[k].o); s[k].o.renderOrder = 1; } for (const k of ['bead', 'link']) s[k].o.onBeforeRender = (r, sc, c, g, m) => { m.uniforms.uBase.value = s[k].i0; m.uniformsNeedUpdate = true; }; return s; });
-    this.lit = new Map(); this.pool = []; this.paint([]);
+    this.Z = this.B.map((B) => { const q = new Stretch('mid', B.scaf, this.M.scaf); q.set(0, B.scaf.n - 1); q.o.visible = true; q.o.renderOrder = 2; this.group.add(q.o); return q; });
+    this.lit = new Map(); this.pool = [];
   }
   // colours: the thread in the stain of its band, and lightly in the colour of the gene that lies there
   paint(genes, tint = 0.16) {
-    const n = this.T[0].n, C = new Float32Array(n * 3); for (let i = 0; i < n; i++) { const s = this.stain((i + 0.5) * KB); C[i * 3] = s[0]; C[i * 3 + 1] = s[1]; C[i * 3 + 2] = s[2]; }
-    const k = new Map(), b = C.slice(); for (let q = genes.length - 1; q >= 0; q--) { const g = genes[q]; let c = k.get(g.color); if (!c) k.set(g.color, c = srgb(new THREE.Color(g.color).multiplyScalar(0.62))); const [i0, i1] = this.range(g); for (let i = i0; i <= i1 && i < n; i++) for (let m = 0; m < 3; m++) C[i * 3 + m] = b[i * 3 + m] * (1 - tint) + c[m] * tint; }
-    for (const B of this.B) { const A = B.col.array; for (let i = 0; i <= n; i++) { const j = Math.min(i, n - 1); A[i * 4] = C[j * 3]; A[i * 4 + 1] = C[j * 3 + 1]; A[i * 4 + 2] = C[j * 3 + 2]; A[i * 4 + 3] = B.sh[j]; } B.col.needsUpdate = true; const F = B.far, E = F.col.array, K = this.K; for (let i = 0; i <= F.n; i++) for (let m = 0, j = Math.min(n - 1, Math.min(i, F.n - 1) * K + (K >> 1)) * 4; m < 4; m++) E[i * 4 + m] = A[j + m]; F.col.needsUpdate = true; }
+    const n = this.T[0].n, b = new Uint8Array(n * 3), C = new Uint8Array(n * 3); let i = 0; for (const [end, c] of this.stain) { const e = Math.min(n, Math.round(end / KB)); for (; i < e; i++) { b[i * 3] = c[0]; b[i * 3 + 1] = c[1]; b[i * 3 + 2] = c[2]; } } C.set(b);
+    const k = new Map(); for (let q = genes.length - 1; q >= 0; q--) { const g = genes[q]; let c = k.get(g.color); if (!c) k.set(g.color, c = srgb(new THREE.Color(g.color).multiplyScalar(0.62)).map((v) => v * tint)); const [i0, i1] = this.range(g), u = 1 - tint; for (let j = i0 * 3, e = Math.min(n, i1 + 1) * 3; j < e; j += 3) { C[j] = b[j] * u + c[0]; C[j + 1] = b[j + 1] * u + c[1]; C[j + 2] = b[j + 2] * u + c[2]; } }
+    for (const B of this.B) { const A = B.col.array, sh = B.sh; for (let i = 0, j = 0, q = 0; i < n; i++, j += 3, q += 4) { A[q] = C[j]; A[q + 1] = C[j + 1]; A[q + 2] = C[j + 2]; A[q + 3] = sh[i]; } A.copyWithin(n * 4, (n - 1) * 4, n * 4); B.col.needsUpdate = true;
+      const F = B.far, E = F.col.array, K = this.K; for (let i = 0; i <= F.n; i++) for (let m = 0, j = Math.min(n - 1, Math.min(i, F.n - 1) * K + (K >> 1)) * 4; m < 4; m++) E[i * 4 + m] = A[j + m]; F.col.needsUpdate = true; }
   }
   // the points a gene covers; one shorter than 10 kb would hardly be seen and gets 10 kb
   range(g, min = 10) { const c = g.bp / KB, h = Math.max(min, g.len / KB) / 2; const i0 = Math.max(0, Math.min(this.T[0].n - 2, Math.floor(c - h))); return [i0, Math.min(this.T[0].n - 1, Math.max(i0 + 1, Math.ceil(c + h) - 1))]; }
@@ -117,6 +134,7 @@ export class FibreView {
   frame(dt, { bp0, bp1, y = 0, h = 1e4, beads = 0, px, wide }) { // wide: how many pixels wide the thread would be
     const near = wide > 3.4, shape = wide > 9 ? 'near' : 'mid';
     const Q = 500, r = this.r, M = this.M, zig = this.a * 0.27, rb = this.a * 0.25; // a ball of 11 nm where a is 22.8 nm
+    M.scaf.uniforms.uR.value = this.H * 0.0022;
     for (const k in M) { const u = M[k].uniforms; u.uPx.value = px; u.uY.value = y; u.uH.value = h; }
     for (const k of ['far', 'near', 'bead', 'link']) M[k].uniforms.uH.value = h + 0.4; // the thread goes on behind the edge of the opening
     const thin = 1 - 0.92 * Math.max(0, beads * 2 - 1), ball = Math.min(1, beads * 1.8), hr = near ? r * 1.25 : this.rFar * 0.9; M.far.uniforms.uR.value = this.rFar; M.near.uniforms.uR.value = r * thin; M.lit.uniforms.uR.value = M.litX.uniforms.uR.value = hr * thin; M.lit.uniforms.uPush.value = M.litX.uniforms.uPush.value = hr * 0.5; M.lit.uniforms.uMin.value = M.litX.uniforms.uMin.value = 1.1;
@@ -136,5 +154,5 @@ export class FibreView {
     for (const T of this.T) { const P = T.P; for (let i = i0, j = (i0 + 1) * 3; i < i1; i++, j += 3) { const a = P[j], b = P[j + 1], c = P[j + 2]; if (Math.abs(b - yc) > h) continue; const w = M[3] * a + M[7] * b + M[11] * c + M[15]; if (w <= 0 || w >= bs) continue; const dx = ((M[0] * a + M[4] * b + M[8] * c + M[12]) / w + 1) * W - x; if (dx > lim || dx < -lim) continue; const dy = (1 - (M[1] * a + M[5] * b + M[9] * c + M[13]) / w) * Hh - y; if (dx * dx + dy * dy > lim * lim) continue; bs = w; best = i; } }
     return best < 0 ? -1 : (best + 0.5) * KB;
   }
-  dispose() { const g = new Set(); this.group.traverse((o) => { if (o.geometry) g.add(o.geometry); }); this.pool.forEach((s) => s.k.forEach((q) => { for (const k in q) g.add(q[k].g); })); g.forEach((x) => x.dispose()); for (const k in this.M) this.M[k].dispose(); this.group.clear(); this.lit.clear(); this.pool = []; }
+  dispose() { const g = new Set(); this.group.traverse((o) => { if (o.geometry) g.add(o.geometry); }); this.pool.forEach((s) => s.k.forEach((q) => { for (const k in q) g.add(q[k].g); })); g.forEach((x) => x.dispose()); this.group.clear(); this.lit.clear(); this.pool = []; }
 }
