@@ -1,19 +1,21 @@
-// Predicted impact: Google DeepMind's AlphaGenome Variant Impact (AVI) score for every change of one letter, in exons, 30 letters beside them, and 1,000 letters before each start (levels 4 to 6, 8).
-// Files and index come from avi/pack_site.py; without them (impactdata.js empty) the page offers nothing.
-import { bytes } from './blob.js';
+// Predicted impact: Google DeepMind's AlphaGenome Variant Impact (AVI) score for every change of one letter, in exons, 30 letters beside them, 1,000 letters before each start, and ENCODE's promoter-like and enhancer-like elements (levels 4 to 6, 8, and the cards of elements).
+// Files and index come from avi/pack_site.py (impactdata.js) and avi/pack_elements.py (impactmore.js: the elements as far as they lie elsewhere, its index a file of its own); without them the page offers nothing.
+import { blob, bytes } from './blob.js';
 import { AVI, AVI_N } from './impactdata.js';
-export const hasImpact = AVI.length > 0, IMPACT_N = AVI_N;
-const LET = 'ACGT', B36 = (s) => parseInt(s, 36), parts = AVI.map((r) => (r ? r.split(' ') : []).map((x) => { const [a, b, id] = x.split('.'); return { from: B36(a), to: B36(b), id, file: null, used: 0 }; }));
+import { MORE, MORE_N } from './impactmore.js';
+export const hasImpact = AVI.length > 0, IMPACT_N = AVI_N + MORE_N, inElements = !!MORE;
+const LET = 'ACGT', B36 = (s) => parseInt(s, 36), list = (L) => L.map((r) => (r ? r.split(' ') : []).map((x) => { const [a, b, id] = x.split('.'); return { from: B36(a), to: B36(b), id, file: null, used: 0 }; })), parts = [list(AVI)];
+let more = null; const both = () => (!MORE ? Promise.resolve() : (more ||= blob(MORE, 'predicted impact').then((r) => { parts[1] = list(r.files); }).catch((e) => { more = null; throw e; })));
 async function open(buf) {
   const u = new Uint8Array(await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()), h = new DataView(u.buffer, u.byteOffset, 8), n = h.getUint32(0, true), r = h.getUint32(4, true); let i = 8, p = 0, o = 0;
   const num = () => { let v = 0, s = 1, b; do { b = u[i++]; v += (b & 127) * s; s *= 128; } while (b & 128); return v; }, S = new Int32Array(r), L = new Int32Array(r), O = new Int32Array(r); for (let k = 0; k < r; k++) { S[k] = p += num(); L[k] = num(); O[k] = o; o += L[k]; p += L[k]; } if (o !== n || u.length !== i + 3 * n) throw new Error('impact file damaged');
   return { S, L, O, V: [u.subarray(i, i + n), u.subarray(i + n, i + 2 * n), u.subarray(i + 2 * n, i + 3 * n)] };
 }
-let tick = 0; const load = (q) => { q.used = ++tick; if (!q.file) { q.file = bytes(q.id, 'predicted impact').then(open).catch((e) => { q.file = null; throw e; }); parts.flat().filter((z) => z.file).sort((a, b) => b.used - a.used).slice(8).forEach((z) => { z.file = null; }); } return q.file; };
+let tick = 0; const load = (q) => { q.used = ++tick; if (!q.file) { q.file = bytes(q.id, 'predicted impact').then(open).catch((e) => { q.file = null; throw e; }); parts.flat(2).filter((z) => z.file).sort((a, b) => b.used - a.used).slice(14).forEach((z) => { z.file = null; }); } return q.file; };
 // the scored letters in lo–hi: runs [{ s, e, F, o }] by place
 export async function impactIn(c, lo, hi) {
-  const F = await Promise.all((parts[c] || []).filter((q) => q.from <= hi && q.to >= lo).map(load)), R = []; for (const f of F) { let a = 0, b = f.S.length; while (a < b) { const m = (a + b) >> 1; if (f.S[m] + f.L[m] - 1 < lo) a = m + 1; else b = m; } for (; a < f.S.length && f.S[a] <= hi; a++) { const s = Math.max(lo, f.S[a]), e = Math.min(hi, f.S[a] + f.L[a] - 1); R.push({ s, e, f, o: f.O[a] + s - f.S[a] }); } }
-  return new Impact(R);
+  await both(); const F = await Promise.all(parts.flatMap((P) => (P[c] || []).filter((q) => q.from <= hi && q.to >= lo)).map(load)), R = []; for (const f of F) { let a = 0, b = f.S.length; while (a < b) { const m = (a + b) >> 1; if (f.S[m] + f.L[m] - 1 < lo) a = m + 1; else b = m; } for (; a < f.S.length && f.S[a] <= hi; a++) { const s = Math.max(lo, f.S[a]), e = Math.min(hi, f.S[a] + f.L[a] - 1); R.push({ s, e, f, o: f.O[a] + s - f.S[a] }); } }
+  if (MORE) R.sort((p, q) => p.s - q.s); return new Impact(R);
 }
 const val = (x) => (x ? (x - 1) / 2 : -1);
 export class Impact {
@@ -40,6 +42,12 @@ export class Columns {
   constructor(n) { this.x = new Float32Array(n).fill(-1); this.s = new Float64Array(n); this.k = new Uint32Array(n); this.n = n; }
   add(a, b, v) { for (let j = a; j <= b; j++) { if (v > this.x[j]) this.x[j] = v; this.s[j] += v; this.k[j]++; } }
   each(f) { for (let j = 0; j < this.n; j++) if (this.k[j]) f(j, this.s[j] / this.k[j], this.x[j]); }
+}
+// one stretch in short, for a card: its highest and average score and a small skyline, left to right as on the + strand; null = not scored
+export function profile(I, s, e) {
+  const n = e - s + 1, N = Math.min(96, n), C = new Columns(N); let k = 0, sum = 0, top = -1, at = 0; for (let p = s; p <= e; p++) { const v = I.max(p); if (v < 0) continue; const j = Math.min(N - 1, Math.floor((p - s) / n * N)); C.add(j, j, v); k++; sum += v; if (v > top) { top = v; at = p; } } if (k < n * 0.5) return null;
+  const W = 320, H = 46, w = W / N, y = (v) => Math.max(1, Math.min(1, v / 50) * H), b = (j, a, z, c, o) => `<rect x="${(j * w).toFixed(2)}" y="${(H - z).toFixed(1)}" width="${(w + 0.15).toFixed(2)}" height="${(z - a).toFixed(1)}" fill="${c}"${o ? ` opacity="${o}"` : ''}/>`; let g = ''; C.each((j, v, x) => { if (x > v + 1) g += b(j, y(v), y(x), css(x), 0.32); g += b(j, 0, y(v), ink(v)); });
+  return { n, k, top, at, mean: sum / k, svg: `<svg class="impmini" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Predicted impact along these ${n} letters, highest ${top.toFixed(1)}">${[20, 30].map((v) => `<line x1="0" x2="${W}" y1="${H - y(v)}" y2="${H - y(v)}"/>`).join('')}${g}</svg>` };
 }
 // the places where a change would matter most: best letters, at least gap apart
 export function peaks(I, k = 6, gap = 12) { const L = [], by = (a, b) => b.v - a.v || a.p - b.p; let least = -1; I.each((p, v) => { if (v > least) { L.push({ p, v }); if (L.length > 2000) { L.sort(by); L.length = 1000; least = L[999].v; } } }); L.sort(by); const o = []; for (const x of L) { if (o.every((y) => Math.abs(y.p - x.p) >= gap)) o.push(x); if (o.length >= k) break; } return o; }

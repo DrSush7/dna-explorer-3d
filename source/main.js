@@ -27,7 +27,7 @@ import { EnhBar, enhTable, enhOf, enhIn, enhCard, enhTfHTML, enhMethHTML } from 
 import { EnhScene } from './enhscene.js';
 import { elFiles, elIn, within, elem, elCard, elOne, elLegend, elTip, silent } from './elements.js';
 import { tiles, bed, tileLod, isTile } from './elscene.js';
-import { hasImpact, impactIn, IMPACT_N, changes, topShare, css as impCss, ink as impInk, peaks, shares } from './impact.js';
+import { hasImpact, inElements, impactIn, IMPACT_N, changes, topShare, css as impCss, ink as impInk, peaks, shares, profile } from './impact.js';
 import { AtomScene, BASE_NAME, PURINE, ELEM, AA_FULL, hbonds } from './atoms.js';
 import { lettersOf, anyLetters, unknownIn, ALL } from './letters.js';
 import { FREE, stretchAt, freePiece, freeReady, nearestKnown } from './freedna.js';
@@ -3334,6 +3334,7 @@ function enhCardNow() {
   card.querySelector('.x').onclick = () => card.classList.remove('open'); const on = (q, f) => card.querySelectorAll(q).forEach((b) => (b.onclick = () => f(b))); on('.enhrow', (b) => enhPick(+b.dataset.e)); on('.enhgo', enhBring); on('.enhmore', () => { enhView.open = !enhView.open; enhCardNow(); }); on('.enhgmore', () => { enhView.genes = true; enhCardNow(); });
   on('.enhall', () => { enhBar.set(-1, 1); enhFilter(); }); on('.enhparts button', (b) => { enhBar.set(enhBar.part === +b.dataset.p ? -1 : +b.dataset.p, 1); enhFilter(); }); on('.enhgenes [data-gi]', (b) => goEnh(+b.dataset.gi, { acc: sel.acc, keep: false })); if (!sel) return;
   const c = g[2], still_ = () => card.isConnected && enhQ === Q && Q.D[Q.sel] === sel, put = (q, h) => { const e = card.querySelector(q); if (e && still_()) e.innerHTML = h; };
+  impOf(c, sel.s, sel.e, (h) => { put('.enhimp', h); return still_() && card.querySelector('.enhimp'); });
   Promise.all([tfIn(c, sel.s, sel.e), tfTable()]).then(([W, T]) => put('.enhtf', enhTfHTML(W.filter((w) => w.p >= sel.s && w.p + w.l - 1 <= sel.e), T, FAM))).catch(() => put('.enhtf', '')); atlasIn(c, sel.s, sel.e).then((A) => put('.enhmeth', enhMethHTML(A))).catch(() => put('.enhmeth', ''));
 }
 // the note on the other levels: how many act on the gene (level 4), which ones lie in the stretch or under the base on show (5, 6 and 8)
@@ -3386,6 +3387,7 @@ let elWant = null;
 function elFill(box, c, e, here) {
   const put = (q, h) => { const n = box.querySelector(q); if (n && here()) n.innerHTML = h; return n; };
   if (e.t === 1 || e.t === 2) enhIn(c, e.s, e.e).then((L) => { const E = L.find((x) => x.acc === e.acc), g = E ? E.L : []; const n = put('.elact', g.length ? `<p class="mline">Predicted to act on ${g.slice(0, 6).map((x) => `<button type="button" class="gl" data-gi="${x.g}" title="in ${x.n} cell type${x.n > 1 ? 's' : ''}">${esc(G[x.g][0])}</button>`).join(' ')}${g.length > 6 ? ` and ${g.length - 6} more` : ''}</p>` : '<p class="mnote">No gene is predicted for it.</p>'); if (n) n.querySelectorAll('[data-gi]').forEach((b) => (b.onclick = () => goEnh(+b.dataset.gi, { acc: e.acc }))); }).catch(() => {});
+  impOf(c, e.s, e.e, (h) => put('.elimp', h));
   Promise.all([tfIn(c, e.s, e.e), tfTable()]).then(([W, T]) => put('.eltf', enhTfHTML(W.filter((w) => w.p >= e.s && w.p + w.l - 1 <= e.e), T, FAM).replace('on this enhancer', 'on this stretch'))).catch(() => {}); atlasIn(c, e.s, e.e).then((A) => put('.elmeth', enhMethHTML(A).replace('This enhancer has', 'This stretch has').replace('An enhancer in use', 'A stretch in use'))).catch(() => {});
 }
 function renderElCard() {
@@ -3404,7 +3406,7 @@ const elBtn = document.createElement('button'); elBtn.type = 'button'; elBtn.cla
 let impOn = false, impQ = null, impTok = 0, impErr = false; // impQ: { key, c, I, W }
 const impHide = () => ageScenes().forEach((S) => S.setImpact && S.setImpact(null)), anyLayer = () => ageBar.on || mutBar.on || stemBar.on || tfBar.on;
 async function impRefresh() {
-  if (!hasImpact) return; const tok = ++impTok; await null; if (tok !== impTok) return; impBtn.setAttribute('aria-pressed', String(impOn)); const W = elLevel() && lvGene !== FREE ? agePlace(true) : null; if (!W || !impOn) { impHide(); impQ = null; renderImpCard(); return; }
+  if (!hasImpact) return; const tok = ++impTok; await null; if (tok !== impTok) return; impBtn.setAttribute('aria-pressed', String(impOn)); const W = elLevel() ? agePlace(true) : null; if (!W || !impOn) { impHide(); impQ = null; renderImpCard(); return; }
   const c = G[lvGene][2], lo = level === 8 ? (enhStretch() || [0])[0] : Math.max(1, W.lo), hi = level === 8 ? lo : W.hi, key = `${lvGene}/${level === 8 ? 8 : `${level}/${lvPart}/${lvPiece}`}/${lo}-${hi}`; if (!lo) { impQ = null; renderImpCard(); return; }
   if (!impQ || impQ.key !== key || !impQ.I) { impQ = { key, c, I: null }; renderImpCard(); try { const I = hi >= lo && isFinite(hi) ? await impactIn(c, lo, hi) : await impactIn(c, 1, 0); if (tok !== impTok) return; impQ.I = I; impErr = false; } catch (e) { console.warn(e); if (tok !== impTok) return; impErr = true; impQ = null; renderImpCard(); return; } }
   impShow(W); renderImpCard();
@@ -3413,7 +3415,7 @@ function impShow(W) {
   const I = impQ && impQ.I; if (!I || level === 8) return; const S = W.S, flat = level !== 4 && !(level === 5 && lvPart === 'cds') && S && S.len > 0, top = flat ? new Float32Array(S.len).fill(-1) : null, at = new Map(); if (flat) { I.each((p, v) => { const o = W.map(p); if (o != null && o >= 0 && o < top.length) { top[o] = v; at.set(o, p); } }); impQ.at = at; }
   if (!I.n || anyLayer()) { impHide(); return; } if (!S || !S.setImpact) return;
   if (level === 4) { const runs = I.R.map((r) => { const a = W.map(r.s), b = W.map(r.e), n = r.e - r.s + 1; if (a == null || b == null) return null; const v = new Float32Array(n), t0 = Math.min(a, b), up = b >= a; for (let i = 0; i < n; i++) v[up ? i : n - 1 - i] = I.max(r.s + i); return { t0, v }; }).filter(Boolean).sort((p, q) => p.t0 - q.t0); S.setImpact(runs); return; }
-  if (level === 5 && lvPart === 'cds') { const L = []; I.each((p, v) => { const o = W.map(p); if (o != null) L.push(o, v); }); S.setImpact(L); return; }
+  if (level === 5 && lvPart === 'cds') { const L = [], on = new Map(); I.each((p, v) => { const o = W.map(p); if (o != null && !(Math.floor(o) & 1)) { L.push(o, v); on.set(p, o); } }); impQ.on = on; S.setImpact(L); return; }
   const memo = new Map();
   S.setImpact({ top, three: (o) => { if (!(top[o] >= 0)) return null; let r = memo.get(o); if (!r) { const p = at.get(o); r = impThree(p); memo.set(o, r); } return r; } });
 }
@@ -3421,22 +3423,26 @@ function impShow(W) {
 const impThree = (p) => { const t = impQ.I.three(p), ref = impRef(p); return t && ref ? changes(ref, t, impMinus()) : []; }, impMinus = () => lvGene >= 0 && G[lvGene][5] < 0;
 function impRef(p) { const W = agePlace(true), S = W && W.S, o = level === 8 ? 0 : W && W.map(p), x = level === 8 ? atomS.P && atomS.P.base(Math.round(atomS.cT)) : o == null ? '' : deep() && curPiece ? curPiece.base(o) : S && S.seq ? S.seq[o] : ''; const l = (x || '').toUpperCase().replace('U', 'T'); return 'ACGT'.includes(l) && l ? (impMinus() ? COMPL[l] : l) : ''; }
 function renderImpCard() {
-  if (!hasImpact || !elLevel() || lvGene === FREE || !card.querySelector('h2')) { const s = card.querySelector('.impsec'); if (s) s.remove(); return; }
+  if (!hasImpact || !elLevel() || (lvGene === FREE && !inElements) || !card.querySelector('h2')) { const s = card.querySelector('.impsec'); if (s) s.remove(); return; }
   if (level === 8 && impOn && !impErr) { const r = enhStretch(); if (r && (!impQ || impQ.key !== `${lvGene}/8/${r[0]}-${r[0]}`)) { impRefresh(); return; } }
   let s = card.querySelector('.impsec'); if (!s) { const at = level === 8 && card.querySelector('.atmsec'), ref = at || card.querySelector('.elsec') || card.querySelector('.mutsec'); if (!ref) return; s = document.createElement('section'); s.className = 'sec impsec'; if (at) at.before(s); else ref.after(s); } const head = '<h3>Predicted impact</h3>', src = '<p class="source">Scores: AlphaGenome Variant Impact, Google DeepMind (<a href="https://doi.org/10.64898/2026.09.16.26363192" target="_blank" rel="noopener">Cheng et al., medRxiv 2026</a>), rounded to 0.5. A prediction for research, not for medical decisions.</p>';
   const on = () => s.querySelectorAll('[data-imp]').forEach((b) => (b.onclick = () => { const k = b.dataset.imp; if (k === 'on' || k === 'off') impToggle(k === 'on'); else impJump(+k); }));
-  if (!impOn) { s.innerHTML = `${head}<button type="button" class="ageon" data-imp="on">Show what a change at each letter would do ›</button><p class="mnote">Every possible change of one letter, scored by a model: in exons, at their edges and in promoters.</p>`; on(); return; }
+  if (!impOn) { s.innerHTML = `${head}<button type="button" class="ageon" data-imp="on">Show what a change at each letter would do ›</button><p class="mnote">Every possible change of one letter, scored by a model: in exons, at their edges, in promoters${inElements ? ' and in enhancers' : ''}.</p>`; on(); return; }
   if (impErr) { s.innerHTML = `${head}<p class="mnote warnline">The scores could not be loaded. Check your connection and open this view again.</p>`; return; } const I = impQ && impQ.I; if (!I) { s.innerHTML = `${head}<p class="mnote">Loading…</p>`; return; }
   const key = '<div class="impkey"><i></i><span>0</span><span>10<small>top 10%</small></span><span>20<small>top 1%</small></span><span>30<small>top 0.1%</small></span><span>40</span></div>';
-  if (!I.n || (impQ.at && !impQ.at.size)) { s.innerHTML = `${head}<p class="mnote">No scores here. They cover exons, 30 letters beside them, and 1,000 letters before the start of each gene.</p><button type="button" class="linkish" data-imp="off">Hide this layer</button>`; on(); return; }
+  if (!I.n || (impQ.at && !impQ.at.size)) { s.innerHTML = `${head}<p class="mnote">No scores here. They cover exons, 30 letters beside them, 1,000 letters before the start of each gene${inElements ? ', and ENCODE’s promoter-like and enhancer-like elements' : ''}.</p><button type="button" class="linkish" data-imp="off">Hide this layer</button>`; on(); return; }
   if (level === 8) { const T = impThree(I.R[0].s); s.innerHTML = `${head}<div class="impone">${T.map((q) => `<div><b style="color:${impInk(q.v)}">${q.v.toFixed(1)}</b><span>if it became ${q.to}</span><small>${topShare(q.v)}</small></div>`).join('')}</div>${key}${src}`; return; }
-  const In = impQ.at ? { n: impQ.at.size, each: (f) => impQ.at.forEach((p) => f(p, I.max(p))) } : I, n = shares(In), N = In.n, pc = (k) => { const x = 100 * k / N; return x >= 10 || !x ? `${Math.round(x)}%` : `${x.toFixed(1)}%`; }, P = peaks(In);
+  const In = impQ.at ? { n: impQ.at.size, each: (f) => impQ.at.forEach((p) => f(p, I.max(p))) } : impQ.on ? { n: impQ.on.size, each: (f) => impQ.on.forEach((_, p) => f(p, I.max(p))) } : I, n = shares(In), N = In.n, pc = (k) => { const x = 100 * k / N; return x >= 10 || !x ? `${Math.round(x)}%` : `${x.toFixed(1)}%`; }, P = peaks(In);
   s.innerHTML = `${head}<p class="summary">${anyLayer() ? 'Close the other layer to see it on the DNA. ' : level === 4 ? 'The skyline above the DNA and the strip below show, for each letter, the change that would matter most. '  : level === 5 && lvPart === 'cds' ? 'The skyline above the exons shows, at each place, the change that would matter most. ' : 'The skyline shows, for each letter, the change that would matter most. Under the magnifier each letter has three bars, one for each change, in the colour of the new letter. '}<b>${pc(n[2] + n[3])}</b> of the ${N.toLocaleString('en-US')} letters scored here have a change that reaches 20, the top 1% of all changes; in the whole genome 1.4% do. The thin lines mark 20 and 30. Where one column holds many letters, the solid part is their average and the faint tip the highest.</p>${key}
     <h4>Most sensitive letters</h4><div class="tfchips impchips">${P.map((x) => `<button type="button" data-imp="${x.p}"><i style="background:${impCss(x.v)}"></i>${impName(x.p)}<small>${x.v.toFixed(1)}</small></button>`).join('')}</div>
     <p class="mnote">The model weighs what a change would do to gene activity, splicing, open DNA and bound factors in many cell types, and to the protein. It doesn’t say in which cells, nor whether the effect is harmful.</p><button type="button" class="linkish" data-imp="off">Hide this layer</button>${src}`; on();
 }
+// the line on the card of an element: put(html) → the box it went into
+function impOf(c, s, e, put) {
+  if (!inElements) return; impactIn(c, s, e).then((I) => { const q = profile(I, s, e); if (!q) return; const n = put(`<p class="mline">Predicted impact of changing one letter: up to <b style="color:${impInk(q.top)}">${q.top.toFixed(1)}</b>, ${topShare(q.top)} of all changes in the genome; average ${q.mean.toFixed(1)}.</p>${q.svg}<p class="mnote impends"><span class="mono">${s.toLocaleString('en-US')}</span><button type="button" class="linkish">Read the strongest letter ›</button><span class="mono">${e.toLocaleString('en-US')}</span></p>`), b = n && n.querySelector('button'); if (b) b.onclick = () => readAt(c, q.at).catch((x) => console.warn(x)); }).catch((x) => console.warn(x));
+}
 // a place in words: in a gene its chromosome position, in a part or piece its number there
-const impName = (p) => { const o = level > 4 && impQ.at ? [...impQ.at].find(([, q]) => q === p) : null; return o ? `letter ${(o[0] + 1).toLocaleString('en-US')}` : p.toLocaleString('en-US'); };
+const impName = (p) => { const o = level > 4 && impQ.at && lvGene !== FREE ? [...impQ.at].find(([, q]) => q === p) : null; return o ? `letter ${(o[0] + 1).toLocaleString('en-US')}` : p.toLocaleString('en-US'); };
 function impJump(p) { const W = agePlace(true), S = W && W.S, o = W && W.map(p); if (o == null) return; if (level === 4 || (level === 5 && lvPart === 'cds')) elRead({ s: p, e: p, acc: '' }); else if (S.jump) S.jump(o); }
 function impToggle(on) { impOn = on; impRefresh(); }
 const impBtn = document.createElement('button'); impBtn.type = 'button'; impBtn.className = 'glass agebtn impbtn'; impBtn.innerHTML = '<i></i><span class="lg">Impact</span><span class="sm">Impact</span>'; impBtn.title = 'Predicted impact of every change of one letter (AlphaGenome)'; impBtn.setAttribute('aria-label', impBtn.title); impBtn.onclick = () => impToggle(!impOn); if (hasImpact) ageBar.el.append(impBtn);

@@ -126,7 +126,7 @@ function enhOne(v) {
     <button type="button" class="cta small enhgo">${v.loop ? 'Let the DNA go' : 'Bring it to the gene'}</button>
     <h4>Where in the body</h4><div class="enhparts">${P.map((x) => `<button type="button" data-p="${x.i}" title="Show only links seen in ${t.groups[x.i].toLowerCase()}"><span>${t.groups[x.i]}</span><i><b style="width:${Math.max(3, 100 * x.n / x.of).toFixed(0)}%"></b></i><em>${x.n}/${x.of}</em></button>`).join('')}</div>${miss ? `<p class="mnote">No link in the other ${miss} part${miss > 1 ? 's' : ''} of the body. Numbers are cell types with the link, of those tested.</p>` : ''}
     ${E.also.length ? `<h4>It may act on ${E.also.length} other gene${E.also.length > 1 ? 's' : ''} too</h4><div class="enhgenes">${E.also.slice(0, v.genes ? 99 : 10).map((x) => `<button type="button" data-gi="${x.g}" title="${x.n} cell type${x.n > 1 ? 's' : ''}">${esc(v.gene(x.g))} <small>${x.n}</small></button>`).join('')}${E.also.length > 10 && !v.genes ? `<button type="button" class="linkish enhgmore">${E.also.length - 10} more</button>` : ''}</div>` : ''}
-    <div class="enhtf"></div><div class="enhmeth"></div>`;
+    <div class="enhimp"></div><div class="enhtf"></div><div class="enhmeth"></div>`;
 }
 // the factors seen on the enhancer (UniBind) and its methylation in ten cell types (Human Methylation Atlas)
 export function enhTfHTML(W, tab, fam) {

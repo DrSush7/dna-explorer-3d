@@ -79,7 +79,7 @@ export const HOW = '<p class="mnote">ENCODE sorts these stretches by what was me
 // one element in full. act: is it an enhancer with predicted genes (filled in later)
 export function elOne(e, { chrom, at = '', read = true, head = true } = {}) {
   const t = TYPES[e.t]; return `${head ? `<div class="tfhead elhead" style="--c:${t.col}"><b>${t.name}</b><span>${t.k}</span></div><p class="mnote">${chrom}:${n0(e.s)}–${n0(e.e)} · ${n0(e.e - e.s + 1)} letters · <span class="mono">${e.acc}</span>${at ? ` · ${at}` : ''}</p>` : `<p class="mnote">In ENCODE: <b style="color:${t.col}">${t.k}</b>, <span class="mono">${e.acc}</span></p>`}
-    <p class="summary">${t.say[0].toUpperCase()}${t.say.slice(1)}.</p>${silent(e.k) ? `<p class="summary elsil"><b>Also a silencer.</b> ${silWords(e.k).join(' ')}</p>` : ''}<div class="elact"></div><div class="eltf"></div><div class="elmeth"></div>${read ? '<button type="button" class="ageon elread">Read its letters ›</button>' : ''}`;
+    <p class="summary">${t.say[0].toUpperCase()}${t.say.slice(1)}.</p>${silent(e.k) ? `<p class="summary elsil"><b>Also a silencer.</b> ${silWords(e.k).join(' ')}</p>` : ''}<div class="elact"></div><div class="elimp"></div><div class="eltf"></div><div class="elmeth"></div>${read ? '<button type="button" class="ageon elread">Read its letters ›</button>' : ''}`;
 }
 // the section on the cards of a gene, a part, a piece. L: the elements here, V: those shown, sel: the chosen one, only: type picked (8 = silencers) or −1
 export function elCard({ L, V, sel, only, on, chrom, at, read, open, where }) {
